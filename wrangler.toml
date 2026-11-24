@@ -1,0 +1,6 @@
+name = "sosodesk"
+compatibility_date = "2026-11-25"
+pages_build_output_dir = "public"
+
+[vars]
+# SOSO_API_KEY must be configured as a Cloudflare secret, never committed here.
