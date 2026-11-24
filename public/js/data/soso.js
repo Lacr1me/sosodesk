@@ -20,7 +20,33 @@ const INDEX_LABELS = Object.freeze({
   ssipayfi: "SSI PayFi",
   ssilayer1: "SSI Layer 1",
   ssidefi: "SSI DeFi",
-  ssiai: "SSI AI"
+  ssiai: "SSI AI",
+  ssirwa: "SSI RWA",
+  ssicefi: "SSI CeFi",
+  ssimeme: "SSI Meme",
+  ssidepin: "SSI DePIN",
+  ssilayer2: "SSI Layer 2",
+  ssisocialfi: "SSI SocialFi",
+  ssigamefi: "SSI GameFi",
+  ssinft: "SSI NFT"
+});
+
+const PRIORITY_INDICES = Object.freeze(["ssimag7", "ssipayfi", "ssilayer1", "ssidefi", "ssiai"]);
+
+const CONSTITUENT_TICKERS = Object.freeze({
+  bitcoin: "BTC",
+  ethereum: "ETH",
+  "binance-coin": "BNB",
+  solana: "SOL",
+  xrp: "XRP",
+  ripple: "XRP",
+  dogecoin: "DOGE",
+  hyperliquid: "HYPE",
+  chainlink: "LINK",
+  avalanche: "AVAX",
+  cardano: "ADA",
+  sui: "SUI",
+  tron: "TRX"
 });
 
 let snapshotPromise = null;
@@ -203,11 +229,14 @@ function normalizeSsiSnapshot(ticker, data) {
 }
 
 function normalizeConstituents(data) {
-  return (Array.isArray(data) ? data : []).map((row) => ({
-    currencyId: String(row.currency_id || ""),
-    symbol: String(row.symbol || ""),
-    weightPct: num(row.weight) * 100
-  })).filter((row) => row.symbol);
+  return (Array.isArray(data) ? data : []).map((row) => {
+    const rawSym = String(row.symbol || "").trim().toLowerCase();
+    return {
+      currencyId: String(row.currency_id || ""),
+      symbol: CONSTITUENT_TICKERS[rawSym] || rawSym.toUpperCase(),
+      weightPct: num(row.weight) * 100
+    };
+  }).filter((row) => row.symbol).sort((a, b) => b.weightPct - a.weightPct);
 }
 
 function normalizeNews(data) {
@@ -247,7 +276,10 @@ export async function fetchDeskIntelligence(byokKey) {
   const primary = Object.fromEntries(entries);
 
   const indexData = Array.isArray(primary.indices.data) ? primary.indices.data : [];
-  const tickers = indexData.length ? indexData.map((item) => String(item).toLowerCase()) : ["ssimag7", "ssipayfi", "ssilayer1", "ssidefi", "ssiai"];
+  const availableLower = new Set(indexData.map((item) => String(item).toLowerCase()));
+  const prioritized = PRIORITY_INDICES.filter((t) => !availableLower.size || availableLower.has(t));
+  const extras = indexData.map((item) => String(item).toLowerCase()).filter((t) => !prioritized.includes(t));
+  const tickers = [...prioritized, ...extras].slice(0, 5);
   const snapshotEnvelopes = await Promise.all(
     tickers.map((ticker) => fetchSosoEndpoint(`indices/${ticker}/market-snapshot`, {}, byokKey))
   );
