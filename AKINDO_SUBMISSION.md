@@ -45,8 +45,8 @@ Macro, ETF, and index intelligence lives in research dashboards while real execu
 5. `1:12–1:25` — Click `Export Brief` → show the A4 Daily Client Brief (Regime, Top 5 Setups, Funding Dispersion SVG, Audited Tickets, Endpoint Provenance).
 6. `1:25–1:30` — Briefly flash `Wallet` (read-only SoDEX balance lookup) and `Method` (formula, WebSocket/REST transport, and endpoint transparency).
 
-## 6. Links Checklist (Fill Before Final Submit)
-- **Public GitHub Repo:** `https://github.com/Lacr1me/sosodesk` *(fill after GitHub push / Cloudflare Pages deploy)*
-- **Live Demo URL:** `https://sosodesk.pages.dev` *(fill after GitHub push / Cloudflare Pages deploy)*
-- **Health Check Proof:** `https://sosodesk.pages.dev/api/health` *(verify `sosoMode: "live"` after Cloudflare Pages deploy)*
+## 6. Links Checklist (Verified Production)
+- **Public GitHub Repo:** https://github.com/Lacr1me/sosodesk
+- **Live Demo URL:** https://sosodesk.pages.dev
+- **Health Check Proof:** https://sosodesk.pages.dev/api/health
 - **Demo Video Link:** *(optional 90s screen recording)*
