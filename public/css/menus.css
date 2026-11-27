@@ -1,0 +1,730 @@
+/* SoSoDesk — Secondary Menus, Custom Dropdowns, Tooltips, Modals & Native Control Polish */
+/* Strictly scoped to secondary controls and floating UI; inherits all base tokens from styles.css. */
+
+/* =========================================================================
+   1. MENU & POPOVER TOKENS
+   ========================================================================= */
+:root,
+[data-theme="dark"] {
+  --menu-bg: #141414;
+  --menu-surface: #171717;
+  --menu-border: #333333;
+  --menu-border-subtle: #262626;
+  --menu-hover: #222222;
+  --menu-active-bg: rgba(255, 79, 32, 0.14);
+  --menu-active-hover: rgba(255, 79, 32, 0.21);
+  --menu-active-ink: #ffffff;
+  --menu-active-accent: #ff4f20;
+  --menu-shadow: 0 12px 32px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.44);
+  --menu-inset: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+
+  --tip-bg: #171717;
+  --tip-border: #333333;
+  --tip-ink: #f5f5f5;
+  --tip-shadow: 0 10px 26px rgba(0, 0, 0, 0.62), 0 1px 4px rgba(0, 0, 0, 0.4);
+
+  --kbd-bg: #1f1f1f;
+  --kbd-border: #333333;
+  --kbd-ink: #a3a3a3;
+  --focus-ring: 0 0 0 2px rgba(255, 79, 32, 0.22);
+}
+
+[data-theme="light"] {
+  --menu-bg: #ffffff;
+  --menu-surface: #ffffff;
+  --menu-border: #e5e5e5;
+  --menu-border-subtle: #efefef;
+  --menu-hover: #f5f5f5;
+  --menu-active-bg: #fff3f0;
+  --menu-active-hover: #ffe6df;
+  --menu-active-ink: #d9431b;
+  --menu-active-accent: #d9431b;
+  --menu-shadow: 0 10px 28px rgba(10, 10, 10, 0.12), 0 2px 6px rgba(10, 10, 10, 0.06);
+  --menu-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  --tip-bg: #ffffff;
+  --tip-border: #d4d4d4;
+  --tip-ink: #121212;
+  --tip-shadow: 0 8px 22px rgba(10, 10, 10, 0.14), 0 1px 4px rgba(10, 10, 10, 0.06);
+
+  --kbd-bg: #f5f5f5;
+  --kbd-border: #d4d4d4;
+  --kbd-ink: #525252;
+  --focus-ring: 0 0 0 2px rgba(255, 79, 32, 0.2);
+}
+
+/* =========================================================================
+   2. NATIVE BROWSER INPUT CHROME CLEANUP
+   ========================================================================= */
+
+/* Strip raw OS spin arrows on numeric ticket inputs */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Strip OS-default blue/grey search cancel & decoration buttons */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+/* Strip Edge/Windows native password reveal & clear icons */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear,
+input[type="text"]::-ms-clear {
+  display: none;
+}
+
+/* Institutional caret & fallback native select styling */
+input, textarea {
+  caret-color: var(--accent);
+}
+
+select.mini-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--bg-control);
+  color: var(--ink-primary);
+  border-color: var(--border);
+}
+select.mini-select option {
+  background-color: var(--menu-bg);
+  color: var(--ink-primary);
+}
+
+/* =========================================================================
+   3. CUSTOM DROPDOWN / COMBOBOX (.soso-select-*, .soso-menu)
+   ========================================================================= */
+.soso-select-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  flex-shrink: 0;
+}
+
+/* Keeps the underlying <select id="ssi-index-select"> in the DOM for state/event parity */
+.soso-select-native {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+.soso-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 24px;
+  min-width: 108px;
+  max-width: 164px;
+  padding: 0 7px 0 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-control);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 130ms ease, background 130ms ease, box-shadow 130ms ease, color 130ms ease, transform 100ms ease;
+}
+.soso-select-trigger:hover {
+  background: var(--bg-control-hover);
+  border-color: var(--border-strong);
+}
+.soso-select-trigger:active {
+  transform: scale(0.985);
+}
+.soso-select-trigger:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.soso-select-trigger[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: var(--bg-control-hover);
+  box-shadow: 0 0 0 2px rgba(255, 79, 32, 0.16);
+}
+.soso-select-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.soso-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  text-align: left;
+}
+
+.soso-select-chevron {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: var(--ink-muted);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), color 130ms ease;
+}
+.soso-select-trigger:hover .soso-select-chevron {
+  color: var(--ink-secondary);
+}
+.soso-select-trigger[aria-expanded="true"] .soso-select-chevron {
+  transform: rotate(180deg);
+  color: var(--accent-ink);
+}
+
+/* Floating listbox menu portal (mounted on document.body) */
+.soso-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 85;
+  min-width: 196px;
+  background: var(--menu-bg);
+  border: 1px solid var(--menu-border);
+  border-radius: 6px;
+  padding: 4px;
+  box-shadow: var(--menu-shadow), var(--menu-inset);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  opacity: 0;
+  transform: translateY(-4px) scale(0.97);
+  pointer-events: none;
+  transition: opacity 140ms cubic-bezier(0.16, 1, 0.3, 1), transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.soso-menu[data-placement="top"] {
+  transform: translateY(4px) scale(0.97);
+}
+.soso-menu.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+.soso-menu.is-closing {
+  opacity: 0;
+  transform: translateY(-3px) scale(0.975);
+  pointer-events: none;
+  transition-duration: 110ms;
+}
+.soso-menu.is-closing[data-placement="top"] {
+  transform: translateY(3px) scale(0.975);
+}
+
+.soso-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.soso-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 8px 5px 10px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink-body);
+  cursor: pointer;
+  user-select: none;
+  transition: background 95ms ease, color 95ms ease;
+}
+.soso-option::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 99px;
+  background: transparent;
+  transition: background 110ms ease;
+}
+.soso-option:hover,
+.soso-option.is-highlighted {
+  background: var(--menu-hover);
+  color: var(--ink-primary);
+}
+.soso-option.is-selected {
+  background: var(--menu-active-bg);
+  color: var(--menu-active-ink);
+}
+.soso-option.is-selected::before {
+  background: var(--menu-active-accent);
+}
+.soso-option.is-selected:hover,
+.soso-option.is-selected.is-highlighted {
+  background: var(--menu-active-hover);
+  color: var(--menu-active-ink);
+}
+.soso-option[aria-disabled="true"] {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.soso-option-check {
+  width: 13px;
+  height: 13px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--menu-active-accent);
+  opacity: 0;
+  transform: scale(0.7);
+  transition: opacity 110ms ease, transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.soso-option.is-selected .soso-option-check {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.soso-option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.soso-option-meta {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 2px 5px;
+  border-radius: 3px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--ink-secondary);
+  background: var(--bg-chip);
+}
+.soso-option-meta.is-pos {
+  color: var(--pos);
+  background: var(--pos-bg);
+}
+.soso-option-meta.is-neg {
+  color: var(--neg);
+  background: var(--neg-bg);
+}
+.soso-option-meta.is-warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+/* =========================================================================
+   4. CUSTOM TOOLTIP POPOVER (.soso-tooltip)
+   ========================================================================= */
+.soso-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 110;
+  max-width: 280px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: var(--tip-bg);
+  border: 1px solid var(--tip-border);
+  color: var(--tip-ink);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.38;
+  letter-spacing: 0.005em;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--tip-shadow);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px) scale(0.98);
+  transition: opacity 120ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
+  overflow-wrap: break-word;
+}
+.soso-tooltip[data-placement="bottom"] {
+  transform: translateY(-3px) scale(0.98);
+}
+.soso-tooltip.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.soso-tooltip-text {
+  display: block;
+}
+
+.soso-tooltip-arrow {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  left: var(--tip-arrow-left, 50%);
+  background: var(--tip-bg);
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
+}
+.soso-tooltip[data-placement="top"] .soso-tooltip-arrow {
+  bottom: -5px;
+  border-right: 1px solid var(--tip-border);
+  border-bottom: 1px solid var(--tip-border);
+}
+.soso-tooltip[data-placement="bottom"] .soso-tooltip-arrow {
+  top: -5px;
+  border-left: 1px solid var(--tip-border);
+  border-top: 1px solid var(--tip-border);
+}
+
+/* =========================================================================
+   5. SEARCH CLEAR BUTTON, `/` HINT PILL & INLINE INPUT ACTIONS
+   ========================================================================= */
+.global-search {
+  padding-right: 36px;
+}
+
+.search-kbd {
+  position: absolute;
+  right: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--kbd-border);
+  background: var(--kbd-bg);
+  color: var(--kbd-ink);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+.global-search:focus ~ .search-kbd {
+  opacity: 0;
+  transform: scale(0.92);
+}
+
+.search-clear-btn,
+.input-inline-btn {
+  position: absolute;
+  right: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, transform 100ms ease;
+}
+.search-clear-btn:hover,
+.input-inline-btn:hover {
+  background: var(--bg-control-hover);
+  border-color: var(--border);
+  color: var(--ink-primary);
+}
+.search-clear-btn:active,
+.input-inline-btn:active {
+  transform: scale(0.93);
+}
+.search-clear-btn:focus-visible,
+.input-inline-btn:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+
+/* Reusable inline action wrapper for Wallet address & BYOK key inputs */
+.input-action-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.wallet-form .input-action-wrap {
+  flex: 1 1 240px;
+}
+.input-action-wrap .text-input {
+  width: 100%;
+  min-width: 0;
+  padding-right: 34px;
+}
+
+.input-inline-btn .ic-eye-off { display: none; }
+.input-inline-btn[aria-pressed="true"] .ic-eye { display: none; }
+.input-inline-btn[aria-pressed="true"] .ic-eye-off { display: inline; }
+.input-inline-btn[aria-pressed="true"] {
+  color: var(--accent-ink);
+}
+
+/* =========================================================================
+   6. MODAL TRANSITIONS, FOCUS POLISH & SCROLLBARS
+   ========================================================================= */
+.modal-backdrop {
+  opacity: 0;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  transition: opacity 150ms ease;
+}
+.modal-backdrop.is-open {
+  opacity: 1;
+}
+.modal-backdrop.is-closing {
+  opacity: 0;
+  pointer-events: none;
+  transition-duration: 130ms;
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(8px) scale(0.975);
+  box-shadow: var(--shadow-modal), var(--menu-inset);
+  transition: transform 170ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+}
+.modal-backdrop.is-open .modal {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.modal-backdrop.is-closing .modal {
+  opacity: 0;
+  transform: translateY(5px) scale(0.98);
+  transition-duration: 120ms;
+}
+
+.modal-head {
+  flex-shrink: 0;
+  background: var(--bg-modal);
+}
+.modal-head .btn-icon {
+  border-radius: var(--radius-sm);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 100ms ease;
+}
+.modal-head .btn-icon:hover {
+  color: var(--ink-primary);
+  background: var(--bg-control-hover);
+  border-color: var(--border-strong);
+}
+
+.modal-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.modal-body::-webkit-scrollbar,
+.soso-menu::-webkit-scrollbar {
+  width: 6px;
+}
+.modal-body::-webkit-scrollbar-thumb,
+.soso-menu::-webkit-scrollbar-thumb {
+  background: var(--scrollbar);
+  border-radius: 99px;
+}
+.modal-body::-webkit-scrollbar-thumb:hover,
+.soso-menu::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
+}
+
+.modal-foot {
+  flex-shrink: 0;
+  background: var(--bg-well);
+}
+
+.modal .text-input:focus,
+.text-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 79, 32, 0.14);
+}
+.param-box:focus-within {
+  box-shadow: 0 0 0 2px rgba(255, 79, 32, 0.14);
+}
+
+/* =========================================================================
+   7. SECONDARY CONTROLS & VIEWS COHESION (DARK + LIGHT)
+   ========================================================================= */
+
+/* Theme toggle sun/moon icon swap */
+[data-theme="dark"] .ic-theme-moon { display: none; }
+[data-theme="light"] .ic-theme-sun { display: none; }
+
+/* Testnet semantic indicator on network button and wallet chip */
+html[data-network="testnet"] #btn-network-toggle {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+html[data-network="testnet"] #btn-network-toggle .dot {
+  background: var(--warn);
+  box-shadow: 0 0 0 2px var(--warn-bg);
+}
+html[data-network="testnet"] #wallet-network-chip {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+/* Consistent focus/hover/active micro-feedback on secondary buttons & pills */
+.tele-btn:active,
+.pill-btn:active,
+.toggle-pill:active,
+.seg-btn:active,
+.chip-btn:active {
+  transform: scale(0.98);
+}
+
+.tele-btn:focus-visible,
+.pill-btn:focus-visible,
+.toggle-pill:focus-visible,
+.seg-btn:focus-visible,
+.chip-btn:focus-visible,
+.th-sort-btn:focus-visible,
+.u-tab:focus-visible,
+.dir-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.toggle-pill {
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease, transform 100ms ease;
+}
+.toggle-pill[aria-pressed="true"] {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-well);
+}
+.switch::after {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Sortable column header button refinement */
+.th-sort-btn {
+  padding: 3px 5px;
+  margin: 0 -5px;
+  border-radius: var(--radius-xs);
+  transition: color 120ms ease, background 120ms ease;
+}
+.th-sort-btn:hover {
+  background: var(--bg-hover);
+}
+.th-sort-btn.active {
+  background: var(--bg-active);
+}
+
+/* Risk gate rows with rich custom tooltip affordance */
+.gate-item[data-tooltip] {
+  cursor: help;
+}
+.gate-item:hover {
+  border-color: var(--border-strong);
+}
+.gate-item.warn:hover {
+  border-color: var(--warn);
+}
+.gate-item.fail:hover {
+  border-color: var(--neg);
+}
+
+/* Provenance chips & status pill hover clarity */
+.stream-pill[data-tooltip],
+.ws-badge[data-tooltip],
+.kpi-val[data-tooltip] {
+  cursor: default;
+}
+.src-chip.chip-btn:hover {
+  background: var(--accent-soft);
+}
+
+/* Active left-rail ember hairline on desktop */
+.rail-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+}
+@media (max-width: 780px) {
+  .rail-item.active::before {
+    display: none;
+  }
+}
+
+/* Secondary view table & list row hover polish (Wallet & Method) */
+.wallet-row {
+  border-radius: var(--radius-xs);
+  transition: background 100ms ease;
+}
+.wallet-row:hover {
+  background: var(--bg-hover);
+}
+.method-table tbody tr {
+  transition: background 100ms ease;
+}
+.method-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+/* =========================================================================
+   8. REDUCED MOTION
+   ========================================================================= */
+@media (prefers-reduced-motion: reduce) {
+  .soso-menu,
+  .soso-tooltip,
+  .modal-backdrop,
+  .modal,
+  .soso-select-chevron,
+  .soso-option-check,
+  .search-kbd {
+    transition: none !important;
+    animation: none !important;
+  }
+  .soso-menu,
+  .soso-menu[data-placement="top"],
+  .soso-tooltip,
+  .soso-tooltip[data-placement="bottom"],
+  .modal {
+    transform: none !important;
+  }
+}

@@ -5,7 +5,7 @@
   "type": "module",
   "description": "SoSoDesk zero-dependency backend, proxy, analytics core, data adapters, and tests.",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=20.0.0"
   },
   "scripts": {
     "dev": "node scripts/dev-server.mjs",

@@ -1,9 +1,18 @@
 /**
- * SoSoDesk — LocalStorage Paper Journal & Audit Trail
+ * SoSoDesk — Browser LocalStorage Paper Journal & Audit Trail (`journal-store.js`)
+ *
+ * Persistence Contract:
+ * - Stores paper tickets locally under `STORAGE_KEY` (`sosodesk.journal.v1`) so
+ *   sessions survive reloads without a backend database or wallet signing.
+ * - Every storage call is wrapped in `try/catch` to degrade gracefully under
+ *   private browsing or full storage quota.
+ * - Entry lifecycle: `appendTicket()` (status: `"open"`) -> `closeTicket()`
+ *   (locks realized P&L/R, status: `"closed"`) -> `deleteTicket()` / `clearJournal()`.
  */
 
 const STORAGE_KEY = "sosodesk.journal.v1";
 
+/** Reads persisted journal entries (newest first); returns `[]` on missing/corrupt JSON. */
 export function loadJournal() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);

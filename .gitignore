@@ -1,4 +1,5 @@
 .tri-brain/
+.graphflow
 graphflow-out/
 .graphflow-cache/
 .env

@@ -2,6 +2,8 @@
  * SoSoDesk — SoSoValue Native Terminal SVG Charts (Theme-Aware Dark & Light)
  * Uses CSS custom properties for grid/ink so Dark/Light switching is instantaneous!
  * Every color carries a hex fallback so the same SVG renders inside the standalone brief.
+ * Ticket micro-pane charts (depth / kline) render at 520x264 with width/height 100% and
+ * preserveAspectRatio "meet", matching the live pane aspect ratio across desktop & zoom scales.
  */
 
 const C = {
@@ -20,6 +22,9 @@ const FONT_MONO = "'IBM Plex Mono', 'Cascadia Mono', Consolas, monospace";
 const FONT_SANS = "Lato, 'IBM Plex Sans', 'Segoe UI', sans-serif";
 const FONT_DISPLAY = "'Space Grotesk', Lato, 'Segoe UI', sans-serif";
 
+const PANE_W = 520;
+const PANE_H = 264;
+
 function esc(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -34,10 +39,12 @@ function fmtUsdCompact(v) {
   const sign = v < 0 ? "-" : v > 0 ? "+" : "";
   const abs = Math.abs(v);
   if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(0)}M`;
+  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(abs >= 1e7 ? 0 : 1)}M`;
   if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(0)}K`;
   return `${sign}$${abs.toFixed(0)}`;
 }
+
+const fmtUsdAbs = (v) => fmtUsdCompact(Math.abs(v)).replace("+", "");
 
 function fmtPx(v) {
   if (!Number.isFinite(v)) return "--";
@@ -48,9 +55,14 @@ function fmtPx(v) {
 }
 
 const f1 = (n) => n.toFixed(1);
+const clamp01 = (n) => Math.max(0, Math.min(1, n));
 
-function monoText(x, y, content, { anchor = "start", size = 9.5, color = C.axis, weight = 500 } = {}) {
+function monoText(x, y, content, { anchor = "start", size = 10, color = C.axis, weight = 500 } = {}) {
   return `<text class="ax-mono" x="${f1(x)}" y="${f1(y)}" text-anchor="${anchor}" font-size="${size}" font-weight="${weight}" font-family="${FONT_MONO}" style="fill:${color}">${esc(content)}</text>`;
+}
+
+function paneSvgOpen(label) {
+  return `<svg width="100%" height="100%" viewBox="0 0 ${PANE_W} ${PANE_H}" preserveAspectRatio="xMidYMid meet" style="display:block;" role="img" aria-label="${esc(label)}">`;
 }
 
 /** Catmull-Rom spline -> cubic Bezier path, clamped so the curve never overshoots the plot box. */
@@ -103,7 +115,7 @@ export function renderRegimeGauge(score, label) {
     : `<path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${f1(ex)} ${f1(ey)}" fill="none" stroke-width="7" stroke-linecap="round" style="stroke:${strokeColor}"/>`;
 
   return `
-    <svg width="106" height="60" viewBox="0 0 106 60" role="img" aria-label="Market Regime Score ${s} out of 100 ${esc(label || "")}">
+    <svg width="106" height="60" viewBox="0 0 106 60" preserveAspectRatio="xMidYMid meet" style="display:block; width:100%; height:auto;" role="img" aria-label="Market Regime Score ${s} out of 100 ${esc(label || "")}">
       <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke-width="7" stroke-linecap="round" style="stroke:var(--chart-track, #e5e5e5)"/>
       ${arcPath}
       <circle cx="${f1(ex)}" cy="${f1(ey)}" r="4" stroke-width="2" style="fill:${C.ink}; stroke:${C.surface}"/>
@@ -115,7 +127,7 @@ export function renderRegimeGauge(score, label) {
 
 /**
  * 2. US Spot ETF Daily Flows vs BTC Mark — SoSoValue Distribution Histogram Style
- * Vivid green inflow / red outflow bars on a true-proportion zero axis, smoothed #FF4F20 BTC curve.
+ * Green inflow / red outflow bars on a true-proportion zero axis, smoothed #FF4F20 BTC curve.
  */
 export function renderEtfBtcDualChart(etfSeries, btcSeries) {
   const rows = Array.isArray(etfSeries) ? etfSeries.slice(-14) : [];
@@ -124,11 +136,11 @@ export function renderEtfBtcDualChart(etfSeries, btcSeries) {
   }
 
   const W = 680;
-  const H = 168;
-  const left = 52;
-  const right = 616;
+  const H = 172;
+  const left = 54;
+  const right = 612;
   const top = 12;
-  const bottom = 136;
+  const bottom = 140;
   const plotW = right - left;
   const plotH = bottom - top;
 
@@ -187,7 +199,7 @@ export function renderEtfBtcDualChart(etfSeries, btcSeries) {
     monoText(left - 8, bottom + 3.5, fmtUsdCompact(-negR), { anchor: "end" })
   ].join("");
 
-  const pillW = 60;
+  const pillW = 62;
   const pillH = 16;
   const pillY = Math.max(top - 4, Math.min(bottom - pillH + 4, lastPt[1] - pillH / 2));
   const pillMid = pillY + pillH / 2;
@@ -197,7 +209,7 @@ export function renderEtfBtcDualChart(etfSeries, btcSeries) {
     { y: bottom + 3.5, v: minPx }
   ]
     .filter((l) => Math.abs(l.y - 3.5 - pillMid) > 13)
-    .map((l) => monoText(right + 6, l.y, fmtPx(l.v), { size: 9, color: C.line }))
+    .map((l) => monoText(right + 6, l.y, fmtPx(l.v), { size: 9.5, color: C.line }))
     .join("");
 
   const labelIdxs = Array.from(new Set([0, Math.floor((rows.length - 1) / 3), Math.floor(((rows.length - 1) * 2) / 3), rows.length - 1]));
@@ -208,11 +220,11 @@ export function renderEtfBtcDualChart(etfSeries, btcSeries) {
     const isLast = idx === rows.length - 1;
     const anchor = idx === 0 && rows.length > 1 ? "start" : isLast && rows.length > 1 ? "end" : "middle";
     const ax = anchor === "start" ? x - barW / 2 : anchor === "end" ? x + barW / 2 : x;
-    return monoText(ax, 156, shortDate, { anchor, size: 9.5, color: isLast ? C.ink : C.axis, weight: isLast ? 600 : 400 });
+    return monoText(ax, 161, shortDate, { anchor, color: isLast ? C.ink : C.axis, weight: isLast ? 600 : 400 });
   }).join("");
 
   return `
-    <svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block; height:auto;" role="img" aria-label="US Spot ETF daily flows versus BTC price">
+    <svg width="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="display:block; height:auto;" role="img" aria-label="US Spot ETF daily flows versus BTC price">
       <defs>
         <filter id="sdLineGlow" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}">
           <feGaussianBlur stdDeviation="2.4"/>
@@ -222,27 +234,29 @@ export function renderEtfBtcDualChart(etfSeries, btcSeries) {
       ${leftAxis}
       ${bars}
       <line x1="${left}" y1="${f1(zeroY)}" x2="${right}" y2="${f1(zeroY)}" stroke-width="1" style="stroke:${C.zero}"/>
-      <path d="${curve}" fill="none" stroke-width="4" stroke-linecap="round" opacity="0.35" filter="url(#sdLineGlow)" style="stroke:${C.line}"/>
+      <path d="${curve}" fill="none" stroke-width="4" stroke-linecap="round" opacity="0.32" filter="url(#sdLineGlow)" style="stroke:${C.line}"/>
       <path d="${curve}" fill="none" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" style="stroke:${C.line}"/>
       <line x1="${f1(lastPt[0])}" y1="${f1(lastPt[1])}" x2="${right + 4}" y2="${f1(pillMid)}" stroke-width="1" stroke-dasharray="2 2" style="stroke:${C.line}"/>
       <circle cx="${f1(lastPt[0])}" cy="${f1(lastPt[1])}" r="7" opacity="0.2" style="fill:${C.line}"/>
       <circle cx="${f1(lastPt[0])}" cy="${f1(lastPt[1])}" r="3.6" stroke-width="1.8" style="fill:${C.line}; stroke:${C.surface}"/>
       ${rightAxis}
       <rect x="${right + 4}" y="${f1(pillY)}" width="${pillW}" height="${pillH}" rx="3" style="fill:${C.line}"/>
-      ${monoText(right + 4 + pillW / 2, pillMid + 3.3, fmtPx(lastPx), { anchor: "middle", size: 9, color: "#ffffff", weight: 600 })}
+      ${monoText(right + 4 + pillW / 2, pillMid + 3.4, fmtPx(lastPx), { anchor: "middle", size: 9.5, color: "#ffffff", weight: 600 })}
       ${xLabels}
     </svg>`;
 }
 
 /**
- * 3. L2 Orderbook Cumulative Depth SVG with SoSoValue Orange VWAP Fill Marker
+ * 3. L2 Orderbook Cumulative Depth — bid/ask stepped areas, spread band, cumulative
+ * notional gridlines, side totals, and the SoSoValue orange VWAP fill marker.
+ * Sized for the fixed-height live micro pane (re-rendered on every 500ms l2Book frame).
  */
 export function renderOrderbookDepthChart({ bids = [], asks = [], midPrice = 0, notionalUsd = 0, side = "short", vwap = null }) {
-  const normSide = (levels, desc) => levels
+  const normSide = (levels, desc) => (Array.isArray(levels) ? levels : [])
     .map((l) => [Number(l[0]), Number(l[1])])
     .filter(([p, q]) => Number.isFinite(p) && Number.isFinite(q) && p > 0 && q > 0)
     .sort((a, b) => desc ? b[0] - a[0] : a[0] - b[0])
-    .slice(0, 15);
+    .slice(0, 20);
 
   const b = normSide(bids, true);
   const a = normSide(asks, false);
@@ -250,9 +264,12 @@ export function renderOrderbookDepthChart({ bids = [], asks = [], midPrice = 0, 
     return `<div class="empty-inline">Orderbook unavailable for this market.</div>`;
   }
 
+  const bestBid = b[0]?.[0] ?? null;
+  const bestAsk = a[0]?.[0] ?? null;
   const mid = Number.isFinite(midPrice) && midPrice > 0
     ? midPrice
-    : ((b[0]?.[0] || a[0]?.[0]) + (a[0]?.[0] || b[0]?.[0])) / 2;
+    : ((bestBid ?? bestAsk) + (bestAsk ?? bestBid)) / 2;
+  const spreadBps = bestBid !== null && bestAsk !== null && mid > 0 ? ((bestAsk - bestBid) / mid) * 10000 : null;
 
   let cumB = 0;
   const bidPts = b.map(([p, q]) => { cumB += p * q; return { p, cum: cumB }; });
@@ -264,14 +281,15 @@ export function renderOrderbookDepthChart({ bids = [], asks = [], midPrice = 0, 
   const halfSpan = Math.max(mid * 0.0005, Math.max(mid - minP, maxP - mid));
   const loP = mid - halfSpan;
   const hiP = mid + halfSpan;
-  const maxCum = Math.max(100, cumB, cumA) * 1.12;
+  const maxCum = Math.max(100, cumB, cumA) * 1.16;
 
-  const W = 520;
-  const H = 96;
-  const base = 76;
-  const top = 12;
+  const W = PANE_W;
+  const left = 10;
+  const right = W - 10;
+  const top = 30;
+  const base = 228;
   const plotH = base - top;
-  const xOf = (p) => 10 + Math.max(0, Math.min(1, (p - loP) / (hiP - loP))) * (W - 20);
+  const xOf = (p) => left + clamp01((p - loP) / (hiP - loP)) * (right - left);
   const yOf = (c) => base - (Math.min(c, maxCum) / maxCum) * plotH;
   const join = (coords) => coords.map(([x, y]) => `${f1(x)},${f1(y)}`).join(" ");
 
@@ -283,14 +301,14 @@ export function renderOrderbookDepthChart({ bids = [], asks = [], midPrice = 0, 
     rev.forEach((pt, idx) => {
       const x = xOf(pt.p);
       const y = yOf(pt.cum);
-      if (idx === 0) coords.push([10, y]);
+      if (idx === 0) coords.push([left, y]);
       coords.push([x, y]);
       if (idx < rev.length - 1) coords.push([x, yOf(rev[idx + 1].cum)]);
     });
     const lastX = xOf(bidPts[0].p);
     coords.push([lastX, base]);
     bidPoly = join(coords);
-    bidArea = `M 10,${base} L ${coords.map(([x, y]) => `${f1(x)},${f1(y)}`).join(" L ")} L ${f1(lastX)},${base} Z`;
+    bidArea = `M ${left},${base} L ${coords.map(([x, y]) => `${f1(x)},${f1(y)}`).join(" L ")} L ${f1(lastX)},${base} Z`;
   }
 
   let askPoly = "";
@@ -305,47 +323,62 @@ export function renderOrderbookDepthChart({ bids = [], asks = [], midPrice = 0, 
       coords.push([x, y]);
       if (idx < askPts.length - 1) coords.push([xOf(askPts[idx + 1].p), y]);
     });
-    coords.push([W - 10, yOf(askPts[askPts.length - 1].cum)]);
+    coords.push([right, yOf(askPts[askPts.length - 1].cum)]);
     askPoly = join(coords);
-    askArea = `M ${f1(firstX)},${base} L ${coords.map(([x, y]) => `${f1(x)},${f1(y)}`).join(" L ")} L ${W - 10},${base} Z`;
+    askArea = `M ${f1(firstX)},${base} L ${coords.map(([x, y]) => `${f1(x)},${f1(y)}`).join(" L ")} L ${right},${base} Z`;
   }
+
+  const gridSvg = [1 / 3, 2 / 3, 1].map((frac) => {
+    const y = base - frac * plotH;
+    const labelY = frac === 1 ? y + 11 : y - 4;
+    return `<line x1="${left}" y1="${f1(y)}" x2="${right}" y2="${f1(y)}" stroke-width="1" stroke-dasharray="2 3" style="stroke:${C.grid}"/>`
+      + monoText(right - 2, labelY, fmtUsdAbs(maxCum * frac), { anchor: "end", size: 9, color: C.axis, weight: 400 });
+  }).join("");
+
+  const spreadBand = bestBid !== null && bestAsk !== null && bestAsk > bestBid
+    ? `<rect x="${f1(xOf(bestBid))}" y="${top}" width="${f1(Math.max(1, xOf(bestAsk) - xOf(bestBid)))}" height="${plotH}" opacity="0.10" style="fill:${C.axis}"/>`
+    : "";
 
   const fillP = Number.isFinite(vwap) && vwap > 0 ? vwap : mid;
   const fillX = xOf(fillP);
-  const tagText = notionalUsd > 0 ? `${fmtUsdCompact(notionalUsd).replace("+", "")} Fill` : "Fill";
-  const boxW = Math.max(52, tagText.length * 5.6 + 12);
-  const boxX = side === "short" ? Math.max(12, fillX - boxW - 5) : Math.min(W - boxW - 12, fillX + 5);
+  const tagText = notionalUsd > 0 ? `${fmtUsdAbs(notionalUsd)} Fill` : "Fill";
+  const boxW = Math.max(54, tagText.length * 6.1 + 14);
+  const boxX = side === "short" ? Math.max(left + 2, fillX - boxW - 6) : Math.min(right - boxW - 2, fillX + 6);
+  const boxY = top + 4;
 
   return `
-    <svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block; height:auto;" role="img" aria-label="L2 Orderbook Depth Chart">
+    ${paneSvgOpen("L2 order book cumulative depth chart")}
       <defs>
         <linearGradient id="sdBidFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" style="stop-color:${C.pos}; stop-opacity:0.30"/>
-          <stop offset="100%" style="stop-color:${C.pos}; stop-opacity:0.02"/>
+          <stop offset="0%" style="stop-color:${C.pos}; stop-opacity:0.32"/>
+          <stop offset="100%" style="stop-color:${C.pos}; stop-opacity:0.03"/>
         </linearGradient>
         <linearGradient id="sdAskFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" style="stop-color:${C.neg}; stop-opacity:0.28"/>
-          <stop offset="100%" style="stop-color:${C.neg}; stop-opacity:0.02"/>
+          <stop offset="0%" style="stop-color:${C.neg}; stop-opacity:0.30"/>
+          <stop offset="100%" style="stop-color:${C.neg}; stop-opacity:0.03"/>
         </linearGradient>
       </defs>
-      <line x1="10" y1="${top}" x2="${W - 10}" y2="${top}" stroke-width="1" stroke-dasharray="2 3" style="stroke:${C.grid}"/>
-      <line x1="10" y1="${(top + base) / 2}" x2="${W - 10}" y2="${(top + base) / 2}" stroke-width="1" stroke-dasharray="2 3" style="stroke:${C.grid}"/>
+      ${monoText(left, 15, `Bids ${fmtUsdAbs(cumB)}`, { color: C.pos, weight: 600 })}
+      ${spreadBps !== null ? monoText(W / 2, 15, `Spread ${spreadBps.toFixed(1)} bps`, { anchor: "middle", color: C.inkSub }) : ""}
+      ${monoText(right, 15, `Asks ${fmtUsdAbs(cumA)}`, { anchor: "end", color: C.neg, weight: 600 })}
+      ${gridSvg}
+      ${spreadBand}
       <line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke-width="1" style="stroke:var(--border, #e5e5e5)"/>
-      <line x1="${f1(W / 2)}" y1="6" x2="${f1(W / 2)}" y2="${base}" stroke-width="1" stroke-dasharray="3 3" style="stroke:${C.zero}"/>
+      <line x1="${f1(xOf(mid))}" y1="${top}" x2="${f1(xOf(mid))}" y2="${base}" stroke-width="1" stroke-dasharray="3 3" style="stroke:${C.zero}"/>
       ${bidArea ? `<path d="${bidArea}" style="fill:url(#sdBidFill)"/><polyline fill="none" stroke-width="1.6" stroke-linejoin="round" points="${bidPoly}" style="stroke:${C.pos}"/>` : ""}
       ${askArea ? `<path d="${askArea}" style="fill:url(#sdAskFill)"/><polyline fill="none" stroke-width="1.6" stroke-linejoin="round" points="${askPoly}" style="stroke:${C.neg}"/>` : ""}
-      <line x1="${f1(fillX)}" y1="8" x2="${f1(fillX)}" y2="${base}" stroke-width="1.6" style="stroke:${C.line}"/>
-      <circle cx="${f1(fillX)}" cy="${base}" r="2.6" style="fill:${C.line}"/>
-      <rect x="${f1(boxX)}" y="6" width="${f1(boxW)}" height="16" rx="3" style="fill:${C.line}"/>
-      ${monoText(boxX + boxW / 2, 17.2, tagText, { anchor: "middle", size: 9, color: "#ffffff", weight: 600 })}
-      ${monoText(12, 91, fmtPx(loP))}
-      ${monoText(W / 2, 91, `Mid ${fmtPx(mid)}`, { anchor: "middle", color: C.ink, weight: 600 })}
-      ${monoText(W - 12, 91, fmtPx(hiP), { anchor: "end" })}
+      <line x1="${f1(fillX)}" y1="${top}" x2="${f1(fillX)}" y2="${base}" stroke-width="1.6" style="stroke:${C.line}"/>
+      <circle cx="${f1(fillX)}" cy="${base}" r="3" style="fill:${C.line}"/>
+      <rect x="${f1(boxX)}" y="${boxY}" width="${f1(boxW)}" height="17" rx="3" style="fill:${C.line}"/>
+      ${monoText(boxX + boxW / 2, boxY + 12, tagText, { anchor: "middle", color: "#ffffff", weight: 600 })}
+      ${monoText(left + 2, 248, fmtPx(loP))}
+      ${monoText(W / 2, 248, `Mid ${fmtPx(mid)}`, { anchor: "middle", color: C.ink, weight: 600 })}
+      ${monoText(right - 2, 248, fmtPx(hiP), { anchor: "end" })}
     </svg>`;
 }
 
 /**
- * 4. 48h Price Area Chart with Stop & Target
+ * 4. 48h Price Area Chart with Stop, Target & Entry levels, high/low readout and time ticks.
  */
 export function renderKlineStopChart({ candles = [], entryPrice, stopPrice, targetPrice }) {
   const sorted = [...candles]
@@ -356,17 +389,23 @@ export function renderKlineStopChart({ candles = [], entryPrice, stopPrice, targ
     return `<div class="empty-inline">Insufficient kline history for price chart.</div>`;
   }
 
-  const allVals = sorted.map((x) => x.c).concat([entryPrice, stopPrice, targetPrice].filter(Number.isFinite));
+  const closes = sorted.map((x) => x.c);
+  const hiClose = Math.max(...closes);
+  const loClose = Math.min(...closes);
+  const firstClose = closes[0];
+  const lastClose = closes[closes.length - 1];
+  const chgPct = firstClose > 0 ? ((lastClose - firstClose) / firstClose) * 100 : 0;
+
+  const allVals = closes.concat([entryPrice, stopPrice, targetPrice].filter(Number.isFinite));
   const minV = Math.min(...allVals) * 0.996;
   const maxV = Math.max(...allVals) * 1.004;
   const span = Math.max(1e-9, maxV - minV);
 
-  const W = 520;
-  const H = 96;
+  const W = PANE_W;
   const left = 10;
-  const right = 440;
-  const top = 10;
-  const bottom = 78;
+  const right = 426;
+  const top = 28;
+  const bottom = 228;
   const plotH = bottom - top;
   const yOf = (v) => bottom - ((v - minV) / span) * plotH;
   const xStep = (right - left) / (sorted.length - 1);
@@ -381,29 +420,37 @@ export function renderKlineStopChart({ candles = [], entryPrice, stopPrice, targ
     { val: targetPrice, color: C.pos, label: "TP", dash: "3 3" },
     { val: entryPrice, color: C.axis, label: "EN", dash: "1 3" }
   ].filter((l) => Number.isFinite(l.val));
-  const placed = declutter(levels.map((l) => ({ ...l, y: yOf(l.val) + 3 })), 11, 9, 84);
+  const placed = declutter(levels.map((l) => ({ ...l, y: yOf(l.val) + 3.5 })), 15, top + 4, bottom + 3);
 
   const levelSvg = levels.map((l) => {
     const y = yOf(l.val);
     return `<line x1="${left}" y1="${f1(y)}" x2="${right}" y2="${f1(y)}" stroke-width="1.1" stroke-dasharray="${l.dash}" style="stroke:${l.color}"/>`;
-  }).join("") + placed.map((l) => monoText(right + 6, l.y, `${l.label} ${fmtPx(l.val)}`, { size: 9, color: l.color, weight: 600 })).join("");
+  }).join("") + placed.map((l) => monoText(right + 6, l.y, `${l.label} ${fmtPx(l.val)}`, { color: l.color, weight: 600 })).join("");
+
+  const gridSvg = [top, (top + bottom) / 2].map((y) => `<line x1="${left}" y1="${f1(y)}" x2="${right}" y2="${f1(y)}" stroke-width="1" stroke-dasharray="2 3" style="stroke:${C.grid}"/>`).join("");
+  const n = sorted.length;
+  const midX = left + Math.floor((n - 1) / 2) * xStep;
 
   return `
-    <svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block; height:auto;" role="img" aria-label="48h price history with stop and target">
+    ${paneSvgOpen("48h price history with stop, target and entry levels")}
       <defs>
         <linearGradient id="sdKlineArea" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" style="stop-color:${C.line}; stop-opacity:0.22"/>
           <stop offset="100%" style="stop-color:${C.line}; stop-opacity:0.01"/>
         </linearGradient>
       </defs>
-      <line x1="${left}" y1="${top}" x2="${right}" y2="${top}" stroke-width="1" stroke-dasharray="2 3" style="stroke:${C.grid}"/>
+      ${monoText(left, 15, `H ${fmtPx(hiClose)}   L ${fmtPx(loClose)}`, { color: C.inkSub })}
+      ${monoText(right, 15, `${chgPct >= 0 ? "+" : ""}${chgPct.toFixed(2)}% ${n}h`, { anchor: "end", color: chgPct >= 0 ? C.pos : C.neg, weight: 600 })}
+      ${gridSvg}
       <line x1="${left}" y1="${bottom}" x2="${right}" y2="${bottom}" stroke-width="1" style="stroke:var(--border, #e5e5e5)"/>
       <path d="${area}" style="fill:url(#sdKlineArea)"/>
       <polyline fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${ptStr.join(" ")}" style="stroke:${C.line}"/>
       ${levelSvg}
-      <circle cx="${f1(lastPt[0])}" cy="${f1(lastPt[1])}" r="3.2" stroke-width="1.6" style="fill:${C.line}; stroke:${C.surface}"/>
-      ${monoText(left, 92, `-${sorted.length}h`)}
-      ${monoText(right, 92, `Now ${fmtPx(sorted[sorted.length - 1].c)}`, { anchor: "end", color: C.ink, weight: 600 })}
+      <circle cx="${f1(lastPt[0])}" cy="${f1(lastPt[1])}" r="7" opacity="0.18" style="fill:${C.line}"/>
+      <circle cx="${f1(lastPt[0])}" cy="${f1(lastPt[1])}" r="3.4" stroke-width="1.6" style="fill:${C.line}; stroke:${C.surface}"/>
+      ${monoText(left, 248, `-${n}h`)}
+      ${n >= 6 ? monoText(midX, 248, `-${n - Math.floor((n - 1) / 2) - 1}h`, { anchor: "middle" }) : ""}
+      ${monoText(right, 248, `Now ${fmtPx(lastClose)}`, { anchor: "end", color: C.ink, weight: 600 })}
     </svg>`;
 }
 

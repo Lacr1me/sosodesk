@@ -7,7 +7,17 @@
 
 export const SOSO_SNAPSHOT_GENERATED_AT = "2026-11-25T06:00:00.000Z";
 
-export const SOSO_SNAPSHOT = Object.freeze({
+// The snapshot is shared by all requests in a warm isolate. A consumer must not
+// be able to mutate tomorrow's fallback by sorting today's returned array.
+function freezeCapture(value) {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) freezeCapture(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+export const SOSO_SNAPSHOT = freezeCapture({
   "etfs/summary-history": [
     { date: "2026-11-25", total_net_inflow: -38400000, total_value_traded: 2918400000, total_net_assets: 59864000000, cum_net_inflow: 13421000000 },
     { date: "2026-11-24", total_net_inflow: -52100000, total_value_traded: 3382200000, total_net_assets: 60218000000, cum_net_inflow: 13459400000 },
@@ -26,6 +36,8 @@ export const SOSO_SNAPSHOT = Object.freeze({
   ],
 
   "macro/fomc-probabilities": {
+    // The capture records forecasts, not the prevailing target at capture time.
+    current_rate_range: null,
     rate_ranges: ["300-325", "325-350", "350-375", "375-400", "400-425", "425-450"],
     meetings: [
       { meeting_date: "2026-12-09", probabilities: ["0.0", "18.5", "61.4", "20.1", "0.0", null] },
@@ -177,13 +189,58 @@ export const SOSO_SNAPSHOT = Object.freeze({
   }
 });
 
-export function getSosoSnapshotData(endpointPath) {
+function queryInteger(params, key, fallback) {
+  if (!params.has(key)) return fallback;
+  const values = params.getAll(key);
+  if (values.length !== 1 || !/^\d+$/.test(values[0])) return null;
+  const value = Number(values[0]);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+function isoDay(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(value);
+}
+
+function etfHistory(rows, params) {
+  // These aggregate rows have no per-row asset or jurisdiction: the capture
+  // is specifically the US spot BTC series, newest session first.
+  if (params.getAll("symbol").some((v) => v.toUpperCase() !== "BTC") ||
+      params.getAll("country_code").some((v) => v.toUpperCase() !== "US")) return [];
+  const starts = params.getAll("start_date");
+  const ends = params.getAll("end_date");
+  if (![...starts, ...ends].every(isoDay)) return [];
+  const limit = queryInteger(params, "limit", rows.length);
+  if (limit === null) return [];
+  return rows.filter(({ date }) => starts.every((v) => date >= v) && ends.every((v) => date <= v)).slice(0, limit);
+}
+
+function newsPage(capture, params) {
+  const page = queryInteger(params, "page", capture.page);
+  const size = queryInteger(params, "page_size", capture.page_size);
+  if (page === null || size === null) {
+    return { page: page ?? capture.page, page_size: size ?? capture.page_size, total: 0, list: [] };
+  }
+  const categories = params.getAll("category");
+  const matches = params.getAll("language").some((v) => v.toLowerCase() !== "en")
+    ? []
+    : capture.list.filter((row) => categories.every((v) => row.category != null && String(row.category) === v));
+  const start = (page - 1) * size;
+  return { page, page_size: size, total: matches.length, list: matches.slice(start, start + size) };
+}
+
+export function getSosoSnapshotData(endpointPath, query) {
   if (!endpointPath || typeof endpointPath !== "string") return null;
   const normalized = endpointPath
     .replace(/^\/+/, "")
     .replace(/^openapi\/v1\//, "")
-    .replace(/indices\/([^/]+)\//i, (match, ticker) => `indices/${ticker.toLowerCase()}/`);
-  return Object.prototype.hasOwnProperty.call(SOSO_SNAPSHOT, normalized)
-    ? SOSO_SNAPSHOT[normalized]
-    : null;
+    .replace(/^indices\/([a-z0-9_-]{2,24})\//i, (_, ticker) => `indices/${ticker.toLowerCase()}/`);
+  if (!Object.hasOwn(SOSO_SNAPSHOT, normalized)) return null;
+  const capture = SOSO_SNAPSHOT[normalized];
+  if (!query) return capture;
+  const params = new URLSearchParams(query);
+  if (normalized === "etfs/summary-history") return etfHistory(capture, params);
+  if (normalized === "news/pick" || normalized === "news/hot") return newsPage(capture, params);
+  return capture;
 }

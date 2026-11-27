@@ -1,22 +1,32 @@
 /**
- * SoSoDesk — pure analytics engine.
- * Zero DOM dependencies; every exported helper is finite-number safe and runs
- * identically in browsers, Cloudflare Pages Functions, and Node.js tests.
+ * SoSoDesk — Deterministic Analytics & Risk Gate Engine (`analytics-core.js`)
+ *
+ * Design Guarantees:
+ * - Pure functions with zero DOM/network dependencies; runs identically in the
+ *   browser, Cloudflare Pages Functions, and Node.js unit tests (`tests/analytics-core.test.mjs`).
+ * - Finite-number safe: every exported helper guards against `NaN`, `Infinity`,
+ *   null/empty inputs, and floating-point epsilon noise (`cleanSmall`).
+ * - Zero paid LLM calls: `buildRationale()` synthesizes deterministic, cited
+ *   summaries directly from real SoSoValue + SoDEX numbers.
  */
 
+/**
+ * Frozen Risk Gate thresholds asserted by unit tests.
+ * Update tests intentionally if risk policy changes.
+ */
 export const GATE_THRESHOLDS = Object.freeze({
-  minDepthMultiple: 5,
-  maxSlippageBps: 15,
-  maxAbsFundingApr: 35,
-  maxAbsBasisBps: 30,
-  eventWindowHours: 48,
-  maxLeverage: 5,
-  maxRiskPct: 2,
-  maxQuoteAgeSec: 60
+  minDepthMultiple: 5,     // Minimum L2 depth within 1% of mid relative to ticket notional
+  maxSlippageBps: 15,      // Maximum projected VWAP slippage before WARN band
+  maxAbsFundingApr: 35,    // Maximum adverse annualized funding rate (%) before WARN
+  maxAbsBasisBps: 30,      // Maximum |mark - index| basis dislocation (bps) before WARN
+  eventWindowHours: 48,    // Tier-1 macro event caution horizon (hours)
+  maxLeverage: 5,          // Hard leverage cap (x equity)
+  maxRiskPct: 2,           // Hard per-trade risk cap (% of equity)
+  maxQuoteAgeSec: 60       // Stale-quote hard block threshold (seconds)
 });
 
 function finite(value, fallback = null) {
-  if (value === null || value === undefined || value === "") return fallback;
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
@@ -27,8 +37,7 @@ function clamp(value, min, max) {
 
 function round(value, digits = 2) {
   if (!Number.isFinite(value)) return value;
-  const scale = 10 ** digits;
-  return Math.round((value + Number.EPSILON) * scale) / scale;
+  return Number(value.toFixed(digits)) || 0;
 }
 
 function cleanSmall(value, digits = 10) {
@@ -55,31 +64,45 @@ function formatPrice(value) {
   return `$${n.toFixed(5)}`;
 }
 
+/** Computes mark-to-index basis in basis points: `((mark - index) / index) * 10,000`. */
 export function computeBasisBps(markPrice, indexPrice) {
   const mark = finite(markPrice);
   const index = finite(indexPrice);
-  if (mark === null || index === null || index <= 0) return null;
-  return round(((mark - index) / index) * 10000, 2);
+  if (!(mark > 0 && index > 0)) return null;
+  const bps = ((mark - index) / index) * 10000;
+  return Number.isFinite(bps) ? cleanSmall(bps) : null;
 }
 
+// The frozen screener formats APR with .toFixed() even during a partial feed
+// outage. This missing value formats safely but is neither a rate nor zero.
+const UNAVAILABLE_APR = Object.freeze({
+  toFixed: () => "n/a",
+  toString: () => "n/a",
+  toJSON: () => null
+});
+
+/** Returns annualized percent, or a display-safe missing value (null in JSON). */
 export function computeFundingApr(fundingRateHourly, periodsPerYear = 8760) {
-  const rate = finite(fundingRateHourly, 0);
-  const periods = finite(periodsPerYear, 0);
-  if (!Number.isFinite(rate) || !Number.isFinite(periods)) return 0;
-  return rate * periods * 100;
+  const rate = finite(fundingRateHourly);
+  const periods = finite(periodsPerYear);
+  if (rate === null || !(periods > 0)) return UNAVAILABLE_APR;
+  return finite(Number((rate * periods * 100).toPrecision(15)), UNAVAILABLE_APR);
 }
 
+/**
+ * Estimates funding carry over `hours` (default 8h) for a given notional and side.
+ * Convention: positive funding rate means longs pay (`usd < 0`) and shorts receive (`usd > 0`).
+ */
 export function computeFundingCost(notionalUsd, fundingRateHourly, side, hours = 8) {
   const notional = finite(notionalUsd, 0);
-  const rate = finite(fundingRateHourly, 0);
+  const rate = finite(fundingRateHourly);
+  if (rate === null) return { usd: null, bps: null, direction: "unknown" };
   const hrs = finite(hours, 0);
   const normalizedSide = String(side || "").toLowerCase() === "short" ? "short" : "long";
-  let usd = 0;
-  if (notional > 0 && hrs !== 0 && rate !== 0) {
-    usd = notional * rate * hrs * (normalizedSide === "short" ? 1 : -1);
-  }
-  usd = cleanSmall(usd, 12);
-  const bps = notional > 0 ? cleanSmall((usd / notional) * 10000, 12) : 0;
+  const fraction = notional > 0 && hrs > 0 ? rate * hrs * (normalizedSide === "short" ? 1 : -1) : 0;
+  // Basis points measure the rate, not the dollar amount rounded for display.
+  const usd = finite(notional * fraction, 0) || 0;
+  const bps = finite(fraction * 10000, 0) || 0;
   const direction = usd < 0 ? "pay" : usd > 0 ? "receive" : "neutral";
   return { usd, bps, direction };
 }
@@ -89,28 +112,55 @@ function parseLevel(level) {
   const price = finite(level[0]);
   const qty = finite(level[1]);
   if (price === null || qty === null || price <= 0 || qty <= 0) return null;
-  return { price, qty, quoteUsd: price * qty };
+  const quoteUsd = price * qty;
+  return Number.isFinite(quoteUsd) && quoteUsd > 0 ? { price, qty, quoteUsd } : null;
 }
 
+/** Shared REST/WS normalization. Keep one-sided and crossed ladders visible,
+ * but do not allow a ticker mark to stand in for a valid book mid. */
+export function normalizeOrderbook(rawBids, rawAsks) {
+  if ((!Array.isArray(rawBids) && !Array.isArray(rawAsks)) ||
+      (rawBids != null && !Array.isArray(rawBids)) || (rawAsks != null && !Array.isArray(rawAsks))) return null;
+  const side = (levels, dir) => (levels ?? []).map(parseLevel).filter(Boolean)
+    .map(({ price, qty }) => [price, qty]).sort((a, b) => dir * (a[0] - b[0]));
+  const bids = side(rawBids, -1);
+  const asks = side(rawAsks, 1);
+  const bestBid = bids[0]?.[0] ?? null;
+  const bestAsk = asks[0]?.[0] ?? null;
+  const midPrice = bestBid !== null && bestAsk !== null && bestBid <= bestAsk ? bestBid + (bestAsk - bestBid) / 2 : null;
+  const spreadBps = midPrice !== null ? (bestAsk - bestBid) / midPrice * 10000 : null;
+  // The ticket passes one side, not the whole book, and supplies a mark-price
+  // fallback. Carry the book's own reference without changing the ladder JSON.
+  for (const levels of [bids, asks]) Object.defineProperty(levels, "bookMidPrice", { value: midPrice });
+  return { bids, asks, bestBid, bestAsk, midPrice, spreadBps };
+}
+
+/**
+ * Simulates an exact L2 order book sweep for `notionalUsd` across one side of the book
+ * (pass `asks` for Long entries, `bids` for Short entries).
+ * Computes volume-weighted average fill price (`vwap`), slippage vs `midPrice` in bps,
+ * cumulative depth within +/-1% of mid, and whether the 5x depth safety threshold passes.
+ */
 export function walkOrderbookVwap(levels, notionalUsd, midPrice) {
   const target = finite(notionalUsd, 0);
-  const mid = finite(midPrice, 0);
+  const mid = finite(Array.isArray(levels) && Object.hasOwn(levels, "bookMidPrice") ? levels.bookMidPrice : midPrice, 0);
   const parsed = Array.isArray(levels) ? levels.map(parseLevel).filter(Boolean) : [];
 
   let depthWithin1PctUsd = 0;
   if (mid > 0) {
     for (const level of parsed) {
-      if (Math.abs(level.price - mid) / mid <= 0.01) depthWithin1PctUsd += level.quoteUsd;
+      if (Math.abs(level.price - mid) / mid <= 0.01 + Number.EPSILON) {
+        depthWithin1PctUsd = Math.min(Number.MAX_VALUE, depthWithin1PctUsd + level.quoteUsd);
+      }
     }
   }
-  depthWithin1PctUsd = cleanSmall(depthWithin1PctUsd, 10);
 
-  if (!(target > 0) || parsed.length === 0) {
+  if (!(mid > 0) || !(target > 0) || parsed.length === 0) {
     return {
       vwap: null,
       slippageBps: null,
       filledUsd: 0,
-      unfilledUsd: target > 0 ? cleanSmall(target, 10) : 0,
+      unfilledUsd: Math.max(target, 0),
       depthWithin1PctUsd,
       sufficientDepth: false
     };
@@ -127,13 +177,12 @@ export function walkOrderbookVwap(levels, notionalUsd, midPrice) {
     totalQuote += quoteConsumed;
     totalBase += baseConsumed;
     remaining -= quoteConsumed;
-    if (Math.abs(remaining) < 1e-9) remaining = 0;
   }
 
-  const filledUsd = cleanSmall(totalQuote, 10);
-  const unfilledUsd = cleanSmall(Math.max(0, target - totalQuote), 10);
-  const vwap = totalBase > 0 ? totalQuote / totalBase : null;
-  const slippageBps = mid > 0 && vwap !== null ? Math.abs(vwap - mid) / mid * 10000 : null;
+  const filledUsd = Math.min(target, totalQuote);
+  const unfilledUsd = remaining;
+  const vwap = totalBase > 0 && Number.isFinite(totalBase) ? finite(filledUsd / totalBase) : null;
+  const slippageBps = mid > 0 && vwap !== null ? finite(Math.abs(vwap - mid) / mid * 10000) : null;
 
   return {
     vwap,
@@ -141,7 +190,7 @@ export function walkOrderbookVwap(levels, notionalUsd, midPrice) {
     filledUsd,
     unfilledUsd,
     depthWithin1PctUsd,
-    sufficientDepth: unfilledUsd === 0 && depthWithin1PctUsd >= target * GATE_THRESHOLDS.minDepthMultiple
+    sufficientDepth: vwap > 0 && unfilledUsd === 0 && depthWithin1PctUsd / GATE_THRESHOLDS.minDepthMultiple >= target
   };
 }
 
@@ -152,36 +201,43 @@ function normalizeCandle(candle) {
   const h = finite(candle.h);
   const l = finite(candle.l);
   const c = finite(candle.c);
-  if ([t, o, h, l, c].some((v) => v === null) || h < l) return null;
+  if (t === null || !(o > 0 && h >= l && l > 0 && c > 0)) return null;
   return { t, o, h, l, c };
 }
 
+/**
+ * Computes Average True Range over the last `period` (default 14) candles.
+ * Sorts candles ascending by timestamp `t` internally so APIs returning newest-first
+ * or oldest-first always yield identical ATR values.
+ */
 export function computeAtr14(klines, period = 14) {
   const candles = (Array.isArray(klines) ? klines : [])
     .map(normalizeCandle)
     .filter(Boolean)
-    .sort((a, b) => a.t - b.t);
+    .sort((a, b) => a.t - b.t || b.c - a.c || b.h - a.h || a.l - b.l)
+    .filter((row, i, rows) => !i || row.t !== rows[i - 1].t);
   const p = Math.max(1, Math.floor(finite(period, 14) || 14));
 
   if (candles.length < 2) return { atr: null, atrPct: null, candlesUsed: candles.length };
 
-  const trueRanges = [];
-  for (let i = 1; i < candles.length; i += 1) {
+  const start = Math.max(1, candles.length - p);
+  let atr = 0;
+  for (let i = start; i < candles.length; i += 1) {
     const current = candles[i];
     const previousClose = candles[i - 1].c;
-    trueRanges.push(Math.max(
+    const range = Math.max(
       current.h - current.l,
       Math.abs(current.h - previousClose),
       Math.abs(current.l - previousClose)
-    ));
+    );
+    // Incremental mean avoids overflowing a sum of otherwise finite prices.
+    atr += (range - atr) / (i - start + 1);
   }
 
-  const used = trueRanges.slice(-p);
-  const atr = used.reduce((sum, value) => sum + value, 0) / used.length;
   const lastClose = candles[candles.length - 1].c;
   return {
     atr,
-    atrPct: lastClose > 0 ? (atr / lastClose) * 100 : null,
+    atrPct: finite((atr / lastClose) * 100),
     candlesUsed: candles.length
   };
 }
@@ -206,6 +262,14 @@ function invalidSizing(side, reason, equityUsd = 0, riskPct = 0) {
   };
 }
 
+/**
+ * Volatility-normalized position sizer.
+ * Formula:
+ *   stopDistance = atr * stopAtrMultiple
+ *   rawNotional  = ((equity * riskPct / 100) / stopDistance) * entryPrice
+ * Clamps final notional by both `equity * maxLeverage` and `depthCapUsd`, then
+ * recomputes actual `maxLossUsd` so reported risk reflects any binding cap.
+ */
 export function computePositionSizing({
   equityUsd,
   riskPct,
@@ -244,11 +308,11 @@ export function computePositionSizing({
 
   let notionalUsd = rawNotionalUsd;
   let cappedBy = "none";
-  if (leverageCapUsd < notionalUsd - 1e-10) {
+  if (leverageCapUsd < notionalUsd) {
     notionalUsd = leverageCapUsd;
     cappedBy = "leverage";
   }
-  if (depthCap < notionalUsd - 1e-10) {
+  if (depthCap < notionalUsd) {
     notionalUsd = depthCap;
     cappedBy = "depth";
   }
@@ -263,25 +327,37 @@ export function computePositionSizing({
     ? entry + stopDistanceUsd * rMultiple
     : entry - stopDistanceUsd * rMultiple;
 
+  if (!(stopDistanceUsd > 0 && stopPrice > 0) || stopPrice === entry || ![stopPrice, stopDistancePct].every(Number.isFinite)) {
+    return invalidSizing(normalizedSide, "invalid_stop_multiple", equity, risk);
+  }
+  if (!(targetPrice > 0) || targetPrice === entry || !Number.isFinite(targetPrice)) return invalidSizing(normalizedSide, "invalid_target_r", equity, risk);
+  if (![rawNotionalUsd, notionalUsd, baseQty, leverage, maxLossUsd].every(Number.isFinite)) {
+    return invalidSizing(normalizedSide, "zero_notional_after_caps", equity, risk);
+  }
   return {
     valid: notionalUsd > 0 && baseQty > 0,
     reason: notionalUsd > 0 && baseQty > 0 ? null : "zero_notional_after_caps",
     side: normalizedSide,
     equityUsd: equity,
     riskPct: risk,
-    maxLossUsd: cleanSmall(maxLossUsd, 10),
+    maxLossUsd,
     stopDistanceUsd,
     stopDistancePct,
     stopPrice,
     targetPrice,
     rawNotionalUsd,
-    notionalUsd: cleanSmall(notionalUsd, 10),
-    baseQty: cleanSmall(baseQty, 12),
-    leverage: cleanSmall(leverage, 12),
+    notionalUsd,
+    baseQty,
+    leverage,
     cappedBy
   };
 }
 
+/**
+ * Macro Market Regime score (0–100):
+ *   0.35 * ETF 5D flow + 0.25 * FOMC cut/hold bias + 0.20 * 48h event risk + 0.20 * SSI breadth
+ * Maps to labels (`Risk-On`, `Constructive`, `Neutral-Defensive`, `Defensive`) and bias.
+ */
 export function computeRegimeScore({
   etf5dNetInflowUsd,
   fomcCutOrHoldBias,
@@ -350,9 +426,8 @@ export function computeOpportunityAndTradeability({
   const bias = ["long", "short", "neutral"].includes(regimeBias) ? regimeBias : "neutral";
 
   const directionalMomentum = change * 0.7 + ssiMomentum * 0.3;
-  const suggestedSide = directionalMomentum < -0.15 ? "short" : directionalMomentum > 0.15 ? "long" : (bias === "short" ? "short" : "long");
-  const momentumDirection = directionalMomentum < -0.15 ? "short" : directionalMomentum > 0.15 ? "long" : suggestedSide;
-  const alignedWithRegime = bias === "neutral" || momentumDirection === bias;
+  const suggestedSide = isSpot ? "long" : directionalMomentum < -0.15 ? "short" : directionalMomentum > 0.15 ? "long" : (bias === "short" ? "short" : "long");
+  const alignedWithRegime = bias === "neutral" || suggestedSide === bias;
 
   const momentumComponent = clamp(Math.abs(directionalMomentum) / 8, 0, 1) * 42;
   const ssiComponent = clamp(Math.abs(ssiMomentum) / 6, 0, 1) * 12;
@@ -378,6 +453,7 @@ export function computeOpportunityAndTradeability({
 
   let missReason = null;
   if (depthTier === "Thin") missReason = "insufficient liquidity";
+  else if (!isSpot && finite(fundingApr) === null) missReason = "funding unavailable";
   else if (tradeabilityScore < 45) missReason = "weak tradeability";
   else if (opportunityScore < 40) missReason = "no clear opportunity";
   else if (!isSpot && Math.abs(funding) > 60) missReason = "crowded funding positioning";
@@ -408,6 +484,12 @@ function formatBps(value, digits = 1) {
   return n === null ? "n/a" : `${n.toFixed(digits)} bps`;
 }
 
+/**
+ * Evaluates all 8 deterministic pre-trade Risk Gate checks in a fixed order:
+ * 1. Orderbook depth   2. VWAP slippage    3. Funding carry    4. Mark/index basis
+ * 5. Macro 48h event   6. Regime alignment 7. Leverage/risk    8. Quote freshness (hard block > 60s)
+ * Any WARN or FAIL requires an explicit logged override reason; stale quotes hard-block submission.
+ */
 export function evaluateRiskGate({
   sizing,
   orderbookWalk,
@@ -423,10 +505,10 @@ export function evaluateRiskGate({
 
   const notional = finite(sizing?.notionalUsd, 0) || 0;
   const depthUsd = finite(orderbookWalk?.depthWithin1PctUsd, 0) || 0;
-  const unfilledUsd = finite(orderbookWalk?.unfilledUsd, 0) || 0;
-  const depthMultiple = notional > 0 ? depthUsd / notional : 0;
+  const unfilledUsd = finite(orderbookWalk?.unfilledUsd);
+  const depthMultiple = notional > 0 ? Math.min(Number.MAX_VALUE, depthUsd / notional) : 0;
   let depthStatus = "fail";
-  if (orderbookWalk?.sufficientDepth === true && unfilledUsd === 0) depthStatus = "pass";
+  if (orderbookWalk?.sufficientDepth === true && unfilledUsd === 0 && depthMultiple >= GATE_THRESHOLDS.minDepthMultiple) depthStatus = "pass";
   else if (unfilledUsd === 0 && depthMultiple >= 2) depthStatus = "warn";
   checks.push(check(
     "depth",
@@ -441,7 +523,7 @@ export function evaluateRiskGate({
   ));
 
   const slippage = finite(orderbookWalk?.slippageBps);
-  const slippageStatus = slippage === null ? "fail" : slippage <= GATE_THRESHOLDS.maxSlippageBps ? "pass" : slippage <= 25 ? "warn" : "fail";
+  const slippageStatus = slippage === null || slippage < 0 ? "fail" : slippage <= GATE_THRESHOLDS.maxSlippageBps ? "pass" : slippage <= 25 ? "warn" : "fail";
   checks.push(check(
     "slippage",
     "VWAP slippage",
@@ -464,7 +546,8 @@ export function evaluateRiskGate({
     "Funding carry",
     fundingStatus,
     funding === null ? "n/a" : `${funding >= 0 ? "+" : ""}${funding.toFixed(2)}% APR`,
-    adverseFunding !== null && adverseFunding <= 0
+    funding === null ? "No finite funding rate is available for this market."
+    : adverseFunding <= 0
       ? "Current funding is received rather than paid for this side."
       : `Adverse annualized funding for a ${normalizedSide} is ${formatPct(adverseFunding)}.`
   ));
@@ -481,7 +564,7 @@ export function evaluateRiskGate({
   ));
 
   const eventHours = finite(nextEvent?.hoursAway);
-  const eventStatus = eventHours !== null && eventHours <= GATE_THRESHOLDS.eventWindowHours ? "warn" : "pass";
+  const eventStatus = eventHours !== null && eventHours >= 0 && eventHours <= GATE_THRESHOLDS.eventWindowHours ? "warn" : "pass";
   checks.push(check(
     "eventWindow",
     "Macro event window",
@@ -504,7 +587,8 @@ export function evaluateRiskGate({
 
   const leverage = finite(sizing?.leverage, Infinity);
   const riskPct = finite(sizing?.riskPct, Infinity);
-  const riskPass = sizing?.valid === true && leverage <= GATE_THRESHOLDS.maxLeverage && riskPct <= GATE_THRESHOLDS.maxRiskPct;
+  const riskPass = sizing?.valid === true && leverage > 0 && leverage <= GATE_THRESHOLDS.maxLeverage &&
+    riskPct > 0 && riskPct <= GATE_THRESHOLDS.maxRiskPct;
   checks.push(check(
     "riskCap",
     "Leverage & risk cap",
@@ -559,7 +643,8 @@ export function buildRationale({
   const depthText = formatUsd(orderbookWalk?.depthWithin1PctUsd || 0);
   const fundingText = finite(fundingApr) !== null ? `${Number(fundingApr) >= 0 ? "+" : ""}${Number(fundingApr).toFixed(2)}% APR` : "funding unavailable";
 
-  return `${symbol || "Asset"} ${normalizedSide}: regime ${regime?.score ?? "n/a"}/100 (${regime?.label || "unknown"}) with US BTC ETF 5-day net flow ${formatUsd(etf5dUsd || 0, true)}. ATR sizing uses ${formatUsd(sizing?.notionalUsd || 0)} notional (${Number(sizing?.leverage || 0).toFixed(2)}x), stop ${formatPrice(sizing?.stopPrice || 0)}, target ${formatPrice(sizing?.targetPrice || 0)}, and max loss ${formatUsd(sizing?.maxLossUsd || 0)}. Orderbook walk slippage is ${slippageText} with ${depthText} depth within 1%; funding is ${fundingText}. Macro overlay: ${eventText}.`;
+  const leverage = finite(sizing?.leverage, 0).toFixed(2);
+  return `${symbol || "Asset"} ${normalizedSide}: regime ${finite(regime?.score, "n/a")}/100 (${regime?.label || "unknown"}) with US BTC ETF 5-day net flow ${formatUsd(etf5dUsd, true)}. ATR sizing uses ${formatUsd(sizing?.notionalUsd)} notional (${leverage}x), stop ${formatPrice(sizing?.stopPrice)}, target ${formatPrice(sizing?.targetPrice)}, and max loss ${formatUsd(sizing?.maxLossUsd)}. Orderbook walk slippage is ${slippageText} with ${depthText} depth within 1%; funding is ${fundingText}. Macro overlay: ${eventText}.`;
 }
 
 export function repriceJournalEntry(entry, liveMarkPrice) {

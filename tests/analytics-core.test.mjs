@@ -16,17 +16,28 @@ import {
   repriceJournalEntry
 } from "../public/js/analytics-core.js";
 
-test("computeBasisBps computes rounded basis points and rejects invalid inputs", () => {
+test("computeBasisBps computes basis points and rejects invalid inputs", () => {
   assert.equal(computeBasisBps(101, 100), 100);
   assert.equal(computeBasisBps(99.5, 100), -50);
   assert.equal(computeBasisBps(100, 0), null);
   assert.equal(computeBasisBps("bad", 100), null);
 });
 
+test("B-6: the basis gate compares the unrounded magnitude on either side of zero", () => {
+  for (const [mark, expected, status] of [
+    [100.3, 30, "pass"], [99.7, -30, "pass"],
+    [100.30004, 30.004, "warn"], [99.69996, -30.004, "warn"]
+  ]) {
+    const basisBps = computeBasisBps(mark, 100);
+    assert.equal(basisBps, expected);
+    assert.equal(evaluateRiskGate({ ...goodGateInput(), basisBps }).checks.find((c) => c.id === "basis").status, status);
+  }
+});
+
 test("computeFundingApr annualizes hourly decimal funding as a percentage", () => {
   assert.equal(computeFundingApr(0.0000125), 10.95);
   assert.equal(computeFundingApr(-0.0000125), -10.95);
-  assert.equal(computeFundingApr("bad"), 0);
+  assert.equal(computeFundingApr("bad").toFixed(2), "n/a");
   assert.equal(computeFundingApr(0.01, 24), 24);
 });
 
@@ -313,4 +324,90 @@ test("exported gate thresholds match the frozen contract", () => {
     maxRiskPct: 2,
     maxQuoteAgeSec: 60
   });
+});
+
+test("sizing preserves every UI failure code and never returns nonfinite numbers", () => {
+  const input = { equityUsd: "10000", riskPct: 1, entryPrice: 100, atr: 2 };
+  for (const [field, value, reason] of [
+    ["equityUsd", "  ", "invalid_equity"], ["riskPct", false, "invalid_risk_pct"],
+    ["entryPrice", Infinity, "invalid_entry_price"], ["atr", null, "invalid_atr"],
+    ["stopAtrMultiple", [], "invalid_stop_multiple"], ["targetR", NaN, "invalid_target_r"],
+    ["maxLeverage", -1, "invalid_leverage_cap"], ["depthCapUsd", -Infinity, "invalid_depth_cap"],
+    ["depthCapUsd", 0, "zero_notional_after_caps"]
+  ]) {
+    const result = computePositionSizing({ ...input, [field]: value });
+    assert.equal(result.valid, false, field);
+    assert.equal(result.reason, reason);
+    assert.equal(result.notionalUsd, 0);
+    assert.ok(Object.values(result).every((v) => typeof v !== "number" || Number.isFinite(v)));
+  }
+  const tiny = computePositionSizing({ ...input, depthCapUsd: 1e-12 });
+  assert.equal(tiny.valid, true);
+  assert.equal(tiny.notionalUsd, 1e-12);
+  assert.equal(tiny.baseQty, 1e-14);
+  assert.ok(tiny.maxLossUsd > 0);
+});
+
+test("ATR uses a prior close for gaps and the most recent period, without sorting caller data", () => {
+  const bars = Object.freeze([
+    { t: 3, o: 151, h: 154, l: 150, c: 151 },
+    { t: 1, o: 100, h: 103, l: 98, c: 100 },
+    { t: 2, o: 145, h: 150, l: 143, c: 148 },
+    { t: 4, o: 150, h: 140, l: 150, c: 150 }
+  ]);
+  assert.equal(computeAtr14(bars, 1).atr, 6);
+  assert.equal(computeAtr14(bars, 2).atr, 28);
+  assert.equal(computeAtr14(bars).candlesUsed, 3);
+  assert.deepEqual(computeAtr14(bars), computeAtr14([...bars].reverse()));
+});
+
+test("funding and basis handle both carry signs and non-price or overflowing inputs", () => {
+  assert.deepEqual(computeFundingCost(10000, -0.0000125, "long"), { usd: 1, bps: 1, direction: "receive" });
+  assert.deepEqual(computeFundingCost(10000, -0.0000125, "short"), { usd: -1, bps: -1, direction: "pay" });
+  assert.equal(computeFundingCost(100, 0.01, "short", -1).direction, "neutral");
+  for (const bad of [null, "  ", [], {}, true, Infinity, -2, 0]) {
+    assert.equal(computeBasisBps(bad, 100), null);
+  }
+  assert.equal(computeBasisBps(Number.MAX_VALUE, Number.MIN_VALUE), null);
+  assert.equal(computeFundingApr(Number.MAX_VALUE).toFixed(2), "n/a");
+});
+
+test("book walk counts liquidity past the fill and cannot round a tiny partial fill into a pass", () => {
+  const book = [[100, 1], [99, 4], [98.99, 5], [101, 1], [100, 0]];
+  const result = walkOrderbookVwap(book, 100, 100);
+  assert.equal(result.vwap, 100);
+  assert.equal(result.depthWithin1PctUsd, 597);
+  assert.equal(result.sufficientDepth, true);
+  assert.equal(walkOrderbookVwap([[100, 1]], 100 + 1e-11, 100).unfilledUsd > 0, true);
+});
+
+test("risk gate thresholds are inclusive, but quote age is not rounded down", () => {
+  const input = goodGateInput();
+  Object.assign(input, { fundingApr: 35, basisBps: -30, quoteAgeSec: 60 });
+  Object.assign(input.sizing, { leverage: 5, riskPct: 2 });
+  input.orderbookWalk.slippageBps = 15;
+  assert.equal(evaluateRiskGate(input).passCount, 8);
+  for (const quoteAgeSec of [60.000001, -1, Infinity, " ", null, NaN]) {
+    assert.equal(evaluateRiskGate({ ...input, quoteAgeSec }).summaryLabel, "Blocked — stale quote");
+  }
+  for (const [field, value, id, expected] of [
+    ["basisBps", -60, "basis", "warn"], ["basisBps", 60.01, "basis", "fail"],
+    ["fundingApr", 60, "funding", "warn"], ["fundingApr", 61, "funding", "fail"],
+    ["fundingApr", -100, "funding", "pass"], ["nextEvent", { hoursAway: 48 }, "eventWindow", "warn"],
+    ["nextEvent", { hoursAway: 48.01 }, "eventWindow", "pass"]
+  ]) {
+    assert.equal(evaluateRiskGate({ ...input, [field]: value }).checks.find((check) => check.id === id).status, expected);
+  }
+  input.orderbookWalk.depthWithin1PctUsd = 1;
+  assert.equal(evaluateRiskGate(input).checks[0].status, "fail", "a stale sufficientDepth flag cannot grant a pass");
+});
+
+test("journal R uses sized stop risk when an older ticket has no maxLoss; spot never recommends short", () => {
+  const short = { entryPrice: 20, quantity: 3, sizing: { side: "short", stopPrice: 22, targetPrice: 16 } };
+  assert.deepEqual(repriceJournalEntry(short, 22), {
+    liveMarkPrice: 22, unrealizedPnlUsd: -6, unrealizedR: -1, unrealizedPct: -10, hitStatus: "stop_hit"
+  });
+  assert.equal(repriceJournalEntry(short, 16).unrealizedR, 2);
+  assert.equal(computeOpportunityAndTradeability({ isSpot: true, regimeBias: "short", changePct24h: -20 }).suggestedSide, "long");
+  assert.doesNotMatch(buildRationale({ regime: { score: NaN }, sizing: { leverage: Infinity } }), /NaN|Infinity/);
 });

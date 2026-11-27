@@ -1,146 +1,168 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-stream="connecting" data-network="mainnet">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SoSoDesk — SoSoValue × SoDEX One-Person Crypto Terminal</title>
-  <meta name="description" content="SoSoValue macro/ETF/SSI intelligence paired with live SoDEX L2 execution costs, ATR position sizing, 8-check risk gate, paper journal, and client-ready daily briefs.">
+  <title>SoSoDesk — SoSoValue × SoDEX Real-Time Crypto Terminal</title>
+  <meta name="description" content="SoSoValue macro, ETF and SSI intelligence paired with live SoDEX WebSocket order books, trade tape, ATR position sizing, an 8-check risk gate, paper journal and client-ready daily briefs.">
   <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%3E%3Crect%20width='24'%20height='24'%20rx='5'%20fill='%230A0A0A'/%3E%3Cpath%20d='M12%203.2L19.6%207.6V16.4L12%2020.8L4.4%2016.4V7.6L12%203.2Z'%20stroke='%23FF4F20'%20stroke-width='2.1'%20stroke-linejoin='round'/%3E%3Cpath%20d='M8.8%2014.3L12%2016.1L15.2%2014.3M8.8%209.7L12%207.9L15.2%209.7M12%207.9V16.1'%20stroke='%23FFFFFF'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Lato:wght@400;700;900&family=Space+Grotesk:wght@500;600;700&display=swap">
   <link rel="stylesheet" href="./css/styles.css">
+  <link rel="stylesheet" href="./css/menus.css">
 </head>
 <body>
 
-  <!-- Zone 1: Topmost Slim Telemetry Bar (SoSoValue Terminal Style) -->
+  <!-- ZONE 1 · Real-time telemetry bar (36px) -->
   <div class="telemetry-bar">
     <div class="telemetry-left">
-      <span class="tele-item">SoDEX 24h Vol: <strong class="num" id="tele-vol">--</strong></span>
-      <span class="tele-sep"></span>
-      <span class="tele-item">Markets: <strong class="num" id="tele-markets">--</strong></span>
-      <span class="tele-sep"></span>
-      <span class="tele-item">BTC: <strong class="num" id="tele-btc">--</strong></span>
-      <span class="tele-sep"></span>
-      <span class="tele-item">ETH: <strong class="num" id="tele-eth">--</strong></span>
-      <span class="tele-sep"></span>
-      <span class="tele-item">Regime: <strong class="num" id="tele-regime">--</strong></span>
+      <span class="stream-pill" id="ws-status-pill" data-tooltip="SoDEX WebSocket stream status" data-tooltip-pos="bottom">
+        <span class="ws-dot" id="ws-status-dot" aria-hidden="true"></span>
+        <span class="stream-label" id="ws-status-label">Connecting</span>
+        <span class="stream-rate mono" id="ws-tick-rate">--/min</span>
+      </span>
+      <span class="tele-clock mono" id="tele-clock">--:--:-- UTC</span>
+      <span class="tele-sep" aria-hidden="true"></span>
+      <span class="tele-item">24h Vol <strong class="num" id="tele-vol">--</strong></span>
+      <span class="tele-item tele-opt">Markets <strong class="num" id="tele-markets">--</strong></span>
+      <span class="tele-item">BTC <strong class="num" id="tele-btc">--</strong></span>
+      <span class="tele-item">ETH <strong class="num" id="tele-eth">--</strong></span>
+      <span class="tele-item tele-opt">Regime <strong class="num" id="tele-regime">--</strong></span>
     </div>
     <div class="telemetry-right">
-      <button class="tele-btn" id="btn-network-toggle" type="button" title="Switch SoDEX network">
-        <span class="dot dot-accent"></span>
+      <button class="tele-btn stream-toggle" id="btn-stream-toggle" type="button" aria-pressed="false" data-tooltip="Pause or resume live WebSocket feed" data-tooltip-pos="bottom">
+        <svg class="ic-pause" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1"></rect><rect x="14" y="4" width="5" height="16" rx="1"></rect></svg>
+        <svg class="ic-play" width="10" height="10" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"></path></svg>
+        <span id="stream-toggle-label">Pause</span>
+      </button>
+      <button class="tele-btn" id="btn-network-toggle" type="button" data-tooltip="Switch between SoDEX Mainnet and Testnet" data-tooltip-pos="bottom">
+        <span class="dot dot-accent" aria-hidden="true"></span>
         <span id="network-label">SoDEX Mainnet</span>
       </button>
-      <button class="tele-btn" id="btn-provenance-pill" type="button" title="Inspect data provenance and API settings">
-        <span class="dot dot-pos" id="provenance-dot"></span>
+      <button class="tele-btn prov-pill" id="btn-provenance-pill" type="button" data-tooltip="Data provenance, API settings & next SoSoValue sync" data-tooltip-pos="bottom">
+        <span class="dot dot-warn" id="provenance-dot" aria-hidden="true"></span>
         <span id="provenance-label">Connecting...</span>
+        <span class="sync-countdown mono" id="soso-sync-countdown" data-tooltip="Seconds until next SoSoValue sync" data-tooltip-pos="bottom">--</span>
       </button>
-      <button class="tele-btn" id="btn-theme-toggle" type="button" title="Switch Dark / Light theme" aria-label="Toggle theme">
-        <svg id="icon-theme-sun" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <button class="tele-btn" id="btn-theme-toggle" type="button" data-tooltip="Switch Dark / Light theme" data-tooltip-pos="bottom" aria-label="Toggle theme">
+        <svg class="ic-theme-sun" id="icon-theme-sun" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="5"></circle>
           <line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line>
           <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
           <line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line>
           <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
         </svg>
+        <svg class="ic-theme-moon" id="icon-theme-moon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+        </svg>
         <span id="theme-label">Dark</span>
       </button>
-      <button class="tele-btn" id="btn-open-settings" type="button" title="API Settings &amp; BYOK">API Key</button>
+      <button class="tele-btn" id="btn-open-settings" type="button" data-tooltip="API settings & optional BYOK key" data-tooltip-pos="bottom">
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"></circle><path d="M10.7 12.3 21 2M16 7l3 3M18 5l2 2"></path></svg>
+        API Key
+      </button>
     </div>
   </div>
 
-  <!-- Zone 2: Main Header Bar -->
+  <!-- ZONE 2 · Main header (56px) -->
   <header class="topbar">
-    <div class="topbar-left">
-      <a class="brand" href="#desk" data-nav="desk" aria-label="SoSoDesk home">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <path d="M12 2L20.5 6.8V17.2L12 22L3.5 17.2V6.8L12 2Z" stroke="#FF4F20" stroke-width="2.2" stroke-linejoin="round"/>
-            <path d="M8.5 14.5L12 16.5L15.5 14.5M8.5 9.5L12 7.5L15.5 9.5M12 7.5V16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </span>
-        <span class="brand-text">SoSo<span class="brand-accent">Desk</span></span>
-      </a>
+    <a class="brand" href="#desk" data-nav="desk" aria-label="SoSoDesk home">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M12 2L20.5 6.8V17.2L12 22L3.5 17.2V6.8L12 2Z" stroke="#FF4F20" stroke-width="2.2" stroke-linejoin="round"/>
+          <path d="M8.5 14.5L12 16.5L15.5 14.5M8.5 9.5L12 7.5L15.5 9.5M12 7.5V16.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </span>
+      <span class="brand-text">SoSo<span class="brand-accent">Desk</span></span>
+    </a>
+
+    <div class="topbar-main">
       <div class="global-search-wrap">
-        <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
         </svg>
-        <input class="global-search" id="screener-search" type="search" placeholder="Search 146 SoDEX perps / spot / SSI..." aria-label="Filter symbol">
+        <input class="global-search" id="screener-search" type="search" placeholder="Search SoDEX perps / spot" aria-label="Filter markets by symbol" autocomplete="off" spellcheck="false">
+        <kbd class="search-kbd" id="screener-search-kbd" aria-hidden="true">/</kbd>
+        <button class="search-clear-btn hidden" id="btn-screener-search-clear" type="button" aria-label="Clear market search" data-tooltip="Clear search (Esc)" data-tooltip-pos="bottom">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
       </div>
-    </div>
 
-    <div class="topbar-right">
-      <button class="pill pill-btn pill-demo" id="btn-demo-mode" type="button" title="Load $10,000 equity / 1% risk / top tradeable market">
-        Demo $10K · 1% Risk
-      </button>
-      <button class="btn btn-icon" id="btn-refresh-all" type="button" aria-label="Refresh live data" title="Refresh live data">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="23 4 23 10 17 10"></polyline>
-          <polyline points="1 20 1 14 7 14"></polyline>
-          <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-        </svg>
-      </button>
-      <button class="btn btn-primary" id="btn-export-brief-top" type="button">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-          <polyline points="14 2 14 8 20 8"></polyline>
-          <line x1="16" y1="13" x2="8" y2="13"></line>
-          <line x1="16" y1="17" x2="8" y2="17"></line>
-        </svg>
-        Export Brief
-      </button>
+      <div class="topbar-actions">
+        <button class="pill pill-btn pill-demo" id="btn-demo-mode" type="button" data-tooltip="Load $10,000 equity, 1% risk & top tradeable market" data-tooltip-pos="bottom">
+          Demo $10K · 1% Risk
+        </button>
+        <button class="btn btn-icon" id="btn-refresh-all" type="button" aria-label="Refresh all data" data-tooltip="Refresh all market & macro data" data-tooltip-pos="bottom">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+        </button>
+        <button class="btn btn-primary" id="btn-export-brief-top" type="button" data-tooltip="Open print-ready A4 client daily brief" data-tooltip-pos="bottom">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+          Export Brief
+        </button>
+      </div>
     </div>
   </header>
 
-  <!-- Shell: Left Vertical Icon Rail + Right Terminal Workspace -->
   <div class="app-shell">
-    <!-- Zone 3: Left Vertical Navigation Rail (80px, Iconic SoSoValue Sidebar) -->
+    <!-- ZONE 3 · Left icon rail (80px) -->
     <aside class="left-rail" aria-label="Primary navigation">
       <nav class="rail-stack">
-      <button class="rail-item active" type="button" data-view="desk">
-        <span class="rail-icon">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect>
-            <rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect>
-          </svg>
-        </span>
-        <span class="rail-label">Desk</span>
-      </button>
-      <button class="rail-item" type="button" data-view="journal">
-        <span class="rail-icon">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-            <polyline points="14 2 14 8 20 8"></polyline>
-            <line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line>
-          </svg>
-          <span class="rail-badge" id="nav-journal-count">0</span>
-        </span>
-        <span class="rail-label">Journal</span>
-      </button>
-      <button class="rail-item" type="button" data-view="wallet">
-        <span class="rail-icon">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
-            <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"></path>
-            <path d="M18 12a2 2 0 0 0 0 4h4v-4z"></path>
-          </svg>
-        </span>
-        <span class="rail-label">Wallet</span>
-      </button>
-      <button class="rail-item" type="button" data-view="method">
-        <span class="rail-icon">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-          </svg>
-        </span>
-        <span class="rail-label">Method</span>
-      </button>
+        <button class="rail-item active" type="button" data-view="desk">
+          <span class="rail-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect>
+              <rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect>
+            </svg>
+          </span>
+          <span class="rail-label">Desk</span>
+        </button>
+        <button class="rail-item" type="button" data-view="journal">
+          <span class="rail-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+              <line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line>
+            </svg>
+            <span class="rail-badge" id="nav-journal-count">0</span>
+          </span>
+          <span class="rail-label">Journal</span>
+        </button>
+        <button class="rail-item" type="button" data-view="wallet">
+          <span class="rail-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"></path>
+              <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"></path>
+              <path d="M18 12a2 2 0 0 0 0 4h4v-4z"></path>
+            </svg>
+          </span>
+          <span class="rail-label">Wallet</span>
+        </button>
+        <button class="rail-item" type="button" data-view="method">
+          <span class="rail-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+            </svg>
+          </span>
+          <span class="rail-label">Method</span>
+        </button>
       </nav>
     </aside>
 
-    <!-- Main Workspace Area -->
     <div class="workspace-col">
-      <!-- System Banner (hidden unless warning/error) -->
+      <!-- System banner (hidden unless a data-sync warning or error occurs) -->
       <div class="banner hidden" id="status-banner" role="status" aria-live="polite">
         <span id="status-banner-text"></span>
         <div class="banner-actions">
@@ -149,15 +171,18 @@
         </div>
       </div>
 
-      <!-- VIEW 1: DESK (SoSoValue Dense Terminal Layout) -->
-      <main class="terminal-main view-section" id="view-desk">
+      <!-- Unified <main> landmark wraps all four views so view switching stays semantically inside main -->
+      <main class="workspace-main">
 
-        <!-- Sub-Ticker KPI Strip (Mirroring SoSoValue's MAG7.ssi | DEFI.ssi | FGI | Funding Strip) -->
-        <section class="kpi-strip" aria-label="Macro and Regime drivers">
+      <!-- ===================== VIEW 1 · DESK ===================== -->
+      <section class="terminal-main view-section" id="view-desk" aria-label="Trading desk">
+
+        <!-- BAND 1 · Regime + macro KPI strip -->
+        <section class="kpi-strip" aria-label="Market regime and macro drivers">
           <div class="strip-cell strip-regime">
             <div class="strip-head">
               <span>Market Regime</span>
-              <button class="src-chip chip-btn" type="button" data-prov="regime">0–100</button>
+              <button class="src-chip chip-btn" type="button" data-prov="regime" data-tooltip="Inspect regime weights & provenance">0–100</button>
             </div>
             <div class="strip-regime-body">
               <div id="chart-regime-gauge" class="mini-gauge-host"></div>
@@ -167,106 +192,149 @@
               </div>
             </div>
           </div>
-
           <div class="strip-kpis" id="macro-kpi-grid">
-            <div class="strip-cell"><div class="skeleton" style="height:56px;"></div></div>
-            <div class="strip-cell"><div class="skeleton" style="height:56px;"></div></div>
-            <div class="strip-cell"><div class="skeleton" style="height:56px;"></div></div>
-            <div class="strip-cell"><div class="skeleton" style="height:56px;"></div></div>
+            <div class="strip-cell"><div class="skeleton" style="height:58px;"></div></div>
+            <div class="strip-cell"><div class="skeleton" style="height:58px;"></div></div>
+            <div class="strip-cell"><div class="skeleton" style="height:58px;"></div></div>
+            <div class="strip-cell"><div class="skeleton" style="height:58px;"></div></div>
           </div>
         </section>
 
-        <!-- Primary Terminal Grid: Left Screener + Charts/Journal | Right SSI Heatmap + Ticket + News -->
-        <section class="terminal-grid">
+        <!-- BAND 2 · Primary terminal workspace -->
+        <section class="desk-grid">
 
-          <!-- LEFT TERMINAL PANE -->
-          <div class="pane-left">
-            <!-- Ranked Opportunity × Tradeability Screener -->
-            <article class="panel">
-              <div class="panel-header wrap-header">
-                <div class="panel-title-group">
-                  <div class="underline-tabs" id="market-type-filter" role="group" aria-label="Market type filter">
-                    <button class="u-tab active" type="button" data-filter="all">All</button>
-                    <button class="u-tab" type="button" data-filter="perp">Perps</button>
-                    <button class="u-tab" type="button" data-filter="spot">Spot</button>
-                  </div>
-                  <span class="tag" id="screener-count-tag">Loading...</span>
+          <!-- Area: screener -->
+          <article class="panel panel-screener area-screener">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <div class="underline-tabs" id="market-type-filter" role="group" aria-label="Market type filter">
+                  <button class="u-tab active" type="button" data-filter="all">All</button>
+                  <button class="u-tab" type="button" data-filter="perp">Perps</button>
+                  <button class="u-tab" type="button" data-filter="spot">Spot</button>
                 </div>
-                <div class="screener-controls">
-                  <button class="toggle-pill" id="btn-tradeable-only" type="button" aria-pressed="true">
-                    <span>Tradeable Only</span>
-                    <span class="switch on" id="tradeable-switch" aria-hidden="true"></span>
-                  </button>
-                </div>
+                <span class="tag tag-live" id="screener-live-tag"><span class="ws-dot" aria-hidden="true"></span>Live · 1s</span>
               </div>
+              <button class="toggle-pill" id="btn-tradeable-only" type="button" aria-pressed="true">
+                <span>Tradeable Only</span>
+                <span class="switch on" id="tradeable-switch" aria-hidden="true"></span>
+              </button>
+            </div>
 
-              <div class="table-scroll" id="screener-table-wrap">
+            <div class="screener-body">
+              <div class="table-scroll screener-scroll" id="screener-table-wrap">
                 <table class="screener" aria-label="SoDEX ranked markets">
                   <thead>
                     <tr>
                       <th>#</th>
                       <th>Market</th>
-                      <th><span class="th-sort">Score<svg width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5L5 7L8.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span></th>
-                      <th>Mark Price</th>
-                      <th>24h %</th>
-                      <th>Funding APR</th>
+                      <th aria-sort="descending"><button class="th-sort-btn active desc" type="button" data-sort="compositeScore" data-tooltip="Sort by composite opportunity score">Score<svg class="sort-caret" width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5L5 7L8.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></th>
+                      <th aria-sort="none"><button class="th-sort-btn" type="button" data-sort="markPrice" data-tooltip="Sort by live mark price">Mark Price<svg class="sort-caret" width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5L5 7L8.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></th>
+                      <th aria-sort="none"><button class="th-sort-btn" type="button" data-sort="changePct24h" data-tooltip="Sort by 24h percentage change">24h %<svg class="sort-caret" width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5L5 7L8.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></th>
+                      <th aria-sort="none"><button class="th-sort-btn" type="button" data-sort="fundingApr" data-tooltip="Sort by annualized funding APR">Funding APR<svg class="sort-caret" width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5L5 7L8.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></th>
                       <th>Basis</th>
-                      <th>Open Interest</th>
+                      <th aria-sort="none"><button class="th-sort-btn" type="button" data-sort="openInterestUsd" data-tooltip="Sort by open interest (USD)">Open Interest<svg class="sort-caret" width="8" height="8" viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5L5 7L8.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></th>
                       <th>Depth</th>
                     </tr>
                   </thead>
                   <tbody id="screener-tbody">
-                    <tr><td colspan="9"><div class="skeleton" style="height:260px;"></div></td></tr>
+                    <tr><td colspan="9"><div class="skeleton" style="height:280px;"></div></td></tr>
                   </tbody>
                 </table>
               </div>
 
-              <!-- Empty / "No Tradeable Setup Today" State -->
               <div class="no-setup-box hidden" id="no-setup-box">
                 <div class="no-setup-head">
-                  <strong>No Tradeable Setup Today</strong>
+                  <strong id="no-setup-title">No Tradeable Setup Today</strong>
                   <button class="btn btn-sm" id="btn-show-all-markets" type="button">Show All Markets</button>
                 </div>
                 <div class="closest-list" id="closest-misses-list"></div>
               </div>
-            </article>
+            </div>
+          </article>
 
-            <!-- Dual SVG Histogram: US Spot ETF Daily Flows vs BTC Mark -->
-            <article class="panel panel-fill">
+          <!-- Area: etf -->
+          <article class="panel area-etf">
+            <div class="panel-header">
+              <div class="panel-title-group">
+                <h2 class="panel-title">US Spot ETF Daily Flows vs BTC Mark</h2>
+                <span class="tag" id="etf-sessions-tag">14 Sessions</span>
+              </div>
+              <div class="chart-legend">
+                <span><i class="swatch swatch-pos"></i>Inflow</span>
+                <span><i class="swatch swatch-neg"></i>Outflow</span>
+                <span><i class="swatch-line"></i><span id="etf-btc-legend">BTC</span></span>
+              </div>
+            </div>
+            <div id="chart-etf-btc" class="chart-host">
+              <div class="skeleton" style="height:160px;"></div>
+            </div>
+          </article>
+
+          <!-- Area: intel (SSI | Catalysts) -->
+          <div class="intel-split area-intel">
+            <article class="panel panel-ssi">
               <div class="panel-header">
                 <div class="panel-title-group">
-                  <h2 class="panel-title">US Spot ETF Daily Flows vs BTC Mark</h2>
-                  <span class="tag" id="etf-sessions-tag">14 Sessions</span>
+                  <h2 class="panel-title">SSI Sectors</h2>
+                  <select class="mini-select" id="ssi-index-select" aria-label="Select SSI index"></select>
                 </div>
-                <div class="chart-legend">
-                  <span><i class="swatch swatch-pos"></i>Inflow</span>
-                  <span><i class="swatch swatch-neg"></i>Outflow</span>
-                  <span><i class="swatch-line"></i><span id="etf-btc-legend">BTC</span></span>
-                </div>
+                <button class="src-chip chip-btn" type="button" data-prov="indices" data-tooltip="Inspect SSI indices provenance">/indices</button>
               </div>
-              <div id="chart-etf-btc" class="chart-host">
-                <div class="skeleton" style="height:155px;"></div>
+              <div class="ssi-heatmap" id="ssi-heatmap-grid"></div>
+              <div class="sub-label">Constituent Weights</div>
+              <div class="ssi-list" id="ssi-constituents-list">
+                <div class="skeleton" style="height:120px;"></div>
+              </div>
+            </article>
+
+            <article class="panel panel-news">
+              <div class="panel-header">
+                <div class="panel-title-group">
+                  <h2 class="panel-title" id="news-card-title">Linked Catalysts</h2>
+                </div>
+                <button class="src-chip chip-btn" type="button" data-prov="news" data-tooltip="Inspect news feed provenance">/news/pick</button>
+              </div>
+              <div class="news-list" id="linked-news-list">
+                <div class="skeleton" style="height:180px;"></div>
               </div>
             </article>
           </div>
 
-          <!-- RIGHT TERMINAL INSPECTOR PANE (Mirroring SoSoValue's Sector Heatmap + Distribution Sidebar) -->
-          <div class="pane-right">
-            <!-- Risk-Sized Ticket Builder + L2 Depth + 8-Check Risk Gate -->
-            <article class="panel ticket-card" id="ticket-panel">
-              <div class="panel-header ticket-head">
+          <!-- Area: ticket (live execution inspector) -->
+          <article class="panel ticket area-ticket" id="ticket-panel" aria-label="Risk-sized ticket builder">
+
+            <!-- Live quote hero -->
+            <header class="tk-block tk-hero">
+              <div class="tk-hero-row">
                 <div class="panel-title-group">
-                  <h2 class="panel-title ticket-sym" id="tk-symbol">--</h2>
+                  <h2 class="tk-symbol" id="tk-symbol">--</h2>
                   <span class="tag tag-accent" id="tk-atr-tag">ATR(14) Sized</span>
                   <span class="tag hidden" id="tk-spot-tag">Spot CLOB</span>
                 </div>
-                <div class="dir-switch" role="group" aria-label="Trade direction">
-                  <button class="dir-btn" id="btn-side-long" type="button" data-side="long">Long</button>
-                  <button class="dir-btn active-short" id="btn-side-short" type="button" data-side="short">Short</button>
-                </div>
+                <span class="ws-badge" id="tk-ws-badge" data-tooltip="Order book stream cadence">
+                  <span class="ws-dot" aria-hidden="true"></span>
+                  <span id="tk-ws-label">WS 500ms</span>
+                </span>
               </div>
+              <div class="tk-hero-row tk-quote-row">
+                <div class="tk-quote">
+                  <span class="tk-live-price num" id="tk-live-price">--</span>
+                  <span class="chg-pill num" id="tk-live-chg">--</span>
+                </div>
+                <dl class="tk-quote-stats">
+                  <div><dt>Spread</dt><dd class="mono" id="tk-live-spread">--</dd></div>
+                  <div class="qs-optional"><dt>Bid</dt><dd class="mono text-pos" id="tk-live-bid">--</dd></div>
+                  <div class="qs-optional"><dt>Ask</dt><dd class="mono text-neg" id="tk-live-ask">--</dd></div>
+                </dl>
+              </div>
+              <div class="dir-switch" role="group" aria-label="Trade direction">
+                <button class="dir-btn" id="btn-side-long" type="button" data-side="long">Long</button>
+                <button class="dir-btn active-short" id="btn-side-short" type="button" data-side="short">Short</button>
+              </div>
+            </header>
 
-              <!-- Editable Risk Inputs -->
+            <!-- Risk controls + computed sizing -->
+            <div class="tk-block tk-sizing">
               <div class="param-row">
                 <label class="param-box">
                   <span class="param-label">Equity (USD)</span>
@@ -281,8 +349,6 @@
                   <input class="param-input num" id="input-atr-mult" type="number" min="0.5" max="5" step="0.25" value="1.5">
                 </label>
               </div>
-
-              <!-- Computed Sizing Strip -->
               <div class="sizing-strip">
                 <div>
                   <div class="size-cell-label">Position Size</div>
@@ -305,78 +371,108 @@
                   <div class="size-cell-sub num" id="tk-funding-cost">--</div>
                 </div>
               </div>
+            </div>
 
-              <!-- L2 Depth / 48h Price Visual -->
-              <div class="depth-box">
-                <div class="depth-head">
-                  <div class="seg-group" id="ticket-chart-tabs">
-                    <button class="seg-btn active" type="button" data-chart="depth">L2 Depth</button>
-                    <button class="seg-btn" type="button" data-chart="kline">48h Price</button>
-                  </div>
-                  <span class="mono depth-stat" id="tk-vwap-summary">--</span>
+            <!-- Real-time microstructure module -->
+            <section class="tk-block micro" id="micro-module" data-active-chart="depth" aria-label="Market microstructure">
+              <div class="micro-head">
+                <div class="seg-group" id="ticket-chart-tabs" role="tablist" aria-label="Microstructure view">
+                  <button class="seg-btn active" type="button" role="tab" aria-selected="true" data-chart="depth">L2 Depth</button>
+                  <button class="seg-btn" type="button" role="tab" aria-selected="false" data-chart="book">Order Book</button>
+                  <button class="seg-btn" type="button" role="tab" aria-selected="false" data-chart="trades">Trades</button>
+                  <button class="seg-btn" type="button" role="tab" aria-selected="false" data-chart="kline">48h Price</button>
                 </div>
-                <div id="chart-ticket-visual" class="chart-host">
-                  <div class="skeleton" style="height:96px;"></div>
-                </div>
+                <span class="mono micro-stat" id="tk-vwap-summary">--</span>
               </div>
 
-              <!-- 8-Check Risk Gate -->
-              <div>
-                <div class="gate-section-head">
-                  <span class="panel-title">8-Check Risk Gate</span>
+              <div class="micro-body">
+                <div class="micro-pane micro-pane-chart">
+                  <div id="chart-ticket-visual" class="chart-host chart-fill">
+                    <div class="skeleton" style="height:100%;"></div>
+                  </div>
+                </div>
+
+                <div class="micro-pane micro-pane-book">
+                  <div class="ob-ladder" id="live-orderbook-ladder">
+                    <div class="ob-head"><span>Price</span><span>Size</span><span>Total</span></div>
+                    <div class="ob-side ob-asks" id="ob-asks">
+                      <div class="ob-row ask is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row ask is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row ask is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row ask is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row ask is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row ask is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                    </div>
+                    <div class="ob-spread">
+                      <span class="ob-mid num" id="ob-mid">--</span>
+                      <span class="ob-spread-bps mono" id="ob-spread-bps">Spread --</span>
+                    </div>
+                    <div class="ob-side ob-bids" id="ob-bids">
+                      <div class="ob-row bid is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row bid is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row bid is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row bid is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row bid is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                      <div class="ob-row bid is-empty"><span class="ob-px">--</span><span class="ob-sz">--</span><span class="ob-cum">--</span></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="micro-pane micro-pane-trades">
+                  <div class="trades-tape" id="live-trades-tape">
+                    <div class="tt-head"><span>Price</span><span>Size</span><span>Time (UTC)</span></div>
+                    <div class="tt-body" id="live-trades-body" aria-live="off">
+                      <div class="empty-inline">Waiting for live executions...</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 8-check risk gate -->
+            <section class="tk-block">
+              <div class="gate-section-head">
+                <span class="panel-title">8-Check Risk Gate</span>
+                <div class="gate-head-right">
+                  <span class="quote-age mono" id="gate-quote-age">Quote --</span>
                   <span class="tag" id="gate-summary-badge">--</span>
                 </div>
-                <div class="gate-grid" id="risk-gate-grid"></div>
               </div>
+              <div class="gate-grid" id="risk-gate-grid"></div>
+            </section>
 
-              <!-- Rationale + Provenance Chips -->
-              <div class="rationale-box">
-                <div id="tk-rationale">Loading market telemetry...</div>
-                <div class="prov-row" id="tk-provenance-chips"></div>
-              </div>
+            <!-- Rationale + provenance -->
+            <div class="tk-block tk-rationale-block">
+              <div class="rationale-box" id="tk-rationale">Loading market telemetry...</div>
+              <div class="prov-row" id="tk-provenance-chips"></div>
+            </div>
 
-              <!-- Action Footer -->
-              <div class="ticket-actions">
-                <button class="btn btn-primary btn-lg" id="btn-confirm-ticket" type="button">Confirm Paper Ticket</button>
-                <button class="btn btn-lg" id="btn-export-ticket-json" type="button">JSON</button>
-                <a class="btn btn-lg" id="link-open-sodex" href="https://sodex.com" target="_blank" rel="noopener noreferrer" title="Open on SoDEX">
-                  SoDEX
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                    <polyline points="15 3 21 3 21 9"></polyline>
-                    <line x1="10" y1="14" x2="21" y2="3"></line>
-                  </svg>
-                </a>
-              </div>
-            </article>
-
-            <!-- SSI Sector Heatmap & Constituents (Signature SoSoValue Treemap Style) -->
-            <article class="panel panel-ssi">
-              <div class="panel-header">
-                <div class="panel-title-group">
-                  <h2 class="panel-title">SSI Sector Heatmap &amp; Weights</h2>
-                  <select class="mini-select" id="ssi-index-select" aria-label="Select SSI index"></select>
-                </div>
-                <button class="src-chip chip-btn" type="button" data-prov="indices">/indices</button>
-              </div>
-              <div class="ssi-heatmap" id="ssi-heatmap-grid"></div>
-              <div class="ssi-list" id="ssi-constituents-list">
-                <div class="skeleton" style="height:88px;"></div>
-              </div>
-            </article>
-          </div>
+            <!-- Actions -->
+            <div class="tk-block ticket-actions">
+              <button class="btn btn-primary btn-lg" id="btn-confirm-ticket" type="button">Confirm Paper Ticket</button>
+              <button class="btn btn-lg" id="btn-export-ticket-json" type="button">JSON</button>
+              <a class="btn btn-lg" id="link-open-sodex" href="https://sodex.com" target="_blank" rel="noopener noreferrer" data-tooltip="Open active market on SoDEX">
+                SoDEX
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <line x1="10" y1="14" x2="21" y2="3"></line>
+                </svg>
+              </a>
+            </div>
+          </article>
         </section>
 
-        <!-- Full-Width 3-Column Bottom Band: Paper Journal | Linked Catalysts | Client Daily Brief -->
-        <section class="bottom-tri-grid">
+        <!-- BAND 3 · Delivery strip -->
+        <section class="delivery-grid">
           <article class="panel">
             <div class="panel-header">
               <div class="panel-title-group">
-                <h2 class="panel-title">Paper Journal · Live P&amp;L</h2>
+                <h2 class="panel-title">Paper Journal · Live Mark-to-Market</h2>
                 <span class="tag" id="desk-journal-pnl">Net $0.00</span>
               </div>
-              <div style="display:flex; gap:6px;">
-                <button class="btn btn-sm" id="btn-open-full-journal" type="button">All</button>
+              <div class="btn-row">
+                <button class="btn btn-sm" id="btn-open-full-journal" type="button">View All</button>
                 <button class="btn btn-sm" id="btn-export-ledger-desk" type="button">JSON</button>
               </div>
             </div>
@@ -397,19 +493,7 @@
             </div>
           </article>
 
-          <article class="panel">
-            <div class="panel-header">
-              <div class="panel-title-group">
-                <h2 class="panel-title" id="news-card-title">Linked Catalysts</h2>
-              </div>
-              <button class="src-chip chip-btn" type="button" data-prov="news">/news/pick</button>
-            </div>
-            <div class="news-list" id="linked-news-list">
-              <div class="skeleton" style="height:96px;"></div>
-            </div>
-          </article>
-
-          <article class="panel">
+          <article class="panel panel-brief">
             <div class="panel-header">
               <div class="panel-title-group">
                 <h2 class="panel-title">Client Daily Brief</h2>
@@ -417,25 +501,23 @@
               </div>
               <span class="src-chip" id="brief-preview-date">--</span>
             </div>
-            <div class="brief-compact">
-              <div class="brief-mini-row">
-                <div class="brief-stat"><span>Regime</span><strong id="brief-preview-regime">--</strong></div>
-                <div class="brief-stat"><span>ETF 5D</span><strong id="brief-preview-etf">--</strong></div>
-                <div class="brief-stat"><span>Top Setup</span><strong id="brief-preview-top">--</strong></div>
-              </div>
-              <div class="brief-actions-row">
-                <span class="text-muted" style="font-size:11px;"><strong id="brief-ticket-count" style="color:var(--ink-primary);">0</strong> tickets · 100% cited</span>
-                <div style="display:flex; gap:6px;">
-                  <button class="btn btn-sm" id="btn-download-brief-html" type="button">HTML</button>
-                  <button class="btn btn-primary btn-sm" id="btn-preview-brief" type="button">Print PDF</button>
-                </div>
+            <div class="brief-stats">
+              <div class="brief-stat"><span>Regime</span><strong id="brief-preview-regime">--</strong></div>
+              <div class="brief-stat"><span>ETF 5D</span><strong id="brief-preview-etf">--</strong></div>
+              <div class="brief-stat"><span>Top Setup</span><strong id="brief-preview-top">--</strong></div>
+            </div>
+            <div class="brief-actions-row">
+              <span class="brief-count" id="brief-ticket-summary"><strong id="brief-ticket-count">0</strong> tickets</span>
+              <div class="btn-row">
+                <button class="btn btn-sm" id="btn-download-brief-html" type="button">HTML</button>
+                <button class="btn btn-primary btn-sm" id="btn-preview-brief" type="button">Print PDF</button>
               </div>
             </div>
           </article>
         </section>
-      </main>
+      </section>
 
-      <!-- VIEW 2: FULL PAPER JOURNAL -->
+      <!-- ===================== VIEW 2 · JOURNAL ===================== -->
       <section class="terminal-page view-section hidden" id="view-journal">
         <div class="panel">
           <div class="panel-header wrap-header">
@@ -443,7 +525,7 @@
               <h2 class="panel-title">Paper Journal &amp; Override Audit Trail</h2>
               <span class="tag" id="full-journal-summary">0 Tickets</span>
             </div>
-            <div style="display:flex; gap:8px;">
+            <div class="btn-row">
               <button class="btn" id="btn-journal-export" type="button">Export Ledger JSON</button>
               <button class="btn" id="btn-journal-clear" type="button">Clear Journal</button>
             </div>
@@ -470,7 +552,7 @@
         </div>
       </section>
 
-      <!-- VIEW 3: READ-ONLY SODEX WALLET -->
+      <!-- ===================== VIEW 3 · WALLET ===================== -->
       <section class="terminal-page view-section hidden" id="view-wallet">
         <div class="panel">
           <div class="panel-header wrap-header">
@@ -478,10 +560,17 @@
               <h2 class="panel-title">Read-Only SoDEX Wallet Inspector</h2>
               <span class="tag">Unsigned Public Endpoint</span>
             </div>
-            <span class="src-chip" id="wallet-network-chip">SoDEX Mainnet</span>
+            <span class="src-chip" id="wallet-network-chip" data-tooltip="Active SoDEX network">SoDEX Mainnet</span>
           </div>
           <div class="wallet-form">
-            <input class="text-input mono" id="input-wallet-addr" type="text" placeholder="0x... EVM address (read-only, no signing)" aria-label="EVM wallet address">
+            <div class="input-action-wrap">
+              <input class="text-input mono" id="input-wallet-addr" type="text" placeholder="0x... EVM address (read-only, no signing)" aria-label="EVM wallet address" autocomplete="off" spellcheck="false">
+              <button class="input-inline-btn hidden" id="btn-wallet-addr-clear" type="button" aria-label="Clear wallet address" data-tooltip="Clear address">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </div>
             <button class="btn btn-primary" id="btn-wallet-fetch" type="button">Inspect Balances</button>
             <button class="btn" id="btn-wallet-sample" type="button">Use Sample Address</button>
           </div>
@@ -504,11 +593,11 @@
               </div>
             </div>
           </div>
-          <div class="empty-inline" id="wallet-empty">Enter any EVM address or load the sample address to inspect unsigned SoDEX balances and sync Desk equity.</div>
+          <div class="empty-inline" id="wallet-empty">Enter an EVM address to inspect unsigned SoDEX balances.</div>
         </div>
       </section>
 
-      <!-- VIEW 4: METHOD & TRANSPARENCY -->
+      <!-- ===================== VIEW 4 · METHOD ===================== -->
       <section class="terminal-page view-section hidden" id="view-method">
         <div class="method-grid">
           <article class="panel">
@@ -520,8 +609,8 @@
               <tbody>
                 <tr><th>Regime (0–100)</th><td><code>0.35 × ETF 5D Flow + 0.25 × FOMC Path + 0.20 × 48h Event Risk + 0.20 × SSI Breadth</code></td></tr>
                 <tr><th>Position Sizing</th><td><code>Stop = k × ATR(14)</code> from 1h SoDEX klines; <code>Size = (Equity × Risk%) / Stop</code>, capped by 5× leverage and L2 depth.</td></tr>
-                <tr><th>VWAP Slippage</th><td>Exact L2 orderbook walk on bid side (short) or ask side (long) at computed notional; compared to mid price in bps.</td></tr>
-                <tr><th>Basis &amp; Funding</th><td><code>Basis = (Mark − Index) / Index × 10,000</code>; <code>APR = hourlyRate × 8760 × 100</code>; 8h carry calculated on ticket notional.</td></tr>
+                <tr><th>VWAP Slippage</th><td>L2 order book walk on the bid side (short) or ask side (long) at computed notional, re-evaluated on every 500ms <code>l2Book</code> frame; compared to mid in bps.</td></tr>
+                <tr><th>Basis &amp; Funding</th><td><code>Basis = (Mark − Index) / Index × 10,000</code>; <code>APR = hourlyRate × 8760 × 100</code>; 8h carry on ticket notional, streamed via <code>allMarkPrice</code>.</td></tr>
                 <tr><th>8-Check Risk Gate</th><td>Depth ≥ 5× notional · Slippage ≤ 15 bps · Adverse Funding ≤ 35% APR · |Basis| ≤ 30 bps · 48h Macro Event · Regime Alignment · Lev ≤ 5× &amp; Risk ≤ 2% · Quote Age ≤ 60s (hard block).</td></tr>
               </tbody>
             </table>
@@ -530,45 +619,53 @@
           <article class="panel">
             <div class="panel-header">
               <h2 class="panel-title">Funding APR Dispersion (Top &amp; Bottom Perps)</h2>
-              <span class="src-chip">SoDEX /mark-prices</span>
+              <span class="src-chip">SoDEX allMarkPrice</span>
             </div>
             <div id="chart-funding-bars" class="chart-host"></div>
           </article>
 
-          <article class="panel" style="grid-column: 1 / -1;">
-            <div class="panel-header">
-              <h2 class="panel-title">API Endpoint &amp; Caching Architecture</h2>
-              <span class="tag">Zero Paid LLM · Server-Side Key Protection</span>
+          <article class="panel method-span">
+            <div class="panel-header wrap-header">
+              <h2 class="panel-title">Data Transport &amp; Caching Architecture</h2>
+              <span class="tag">Public WS · Cached Proxy</span>
             </div>
-            <table class="method-table">
-              <thead>
-                <tr><th>Source</th><th>Endpoint</th><th>Transport &amp; Cache</th><th>Role</th></tr>
-              </thead>
-              <tbody>
-                <tr><td>SoSoValue v1</td><td><code>/etfs/summary-history</code></td><td>Cloudflare Pages Proxy · 300s TTL</td><td>US BTC Spot ETF 14-day flow &amp; 5D net trend</td></tr>
-                <tr><td>SoSoValue v1</td><td><code>/macro/fomc-probabilities</code>, <code>/macro/events</code></td><td>Cloudflare Pages Proxy · 1800s TTL</td><td>FedWatch rate path &amp; 48h macro risk gate</td></tr>
-                <tr><td>SoSoValue v1</td><td><code>/indices</code>, <code>/indices/{t}/market-snapshot</code>, <code>/constituents</code></td><td>Cloudflare Pages Proxy · 300–600s TTL</td><td>SSI sector heatmap &amp; MAG7 constituent weights</td></tr>
-                <tr><td>SoSoValue v1</td><td><code>/news/pick</code>, <code>/news/hot</code></td><td>Cloudflare Pages Proxy · 120s TTL</td><td>Asset-linked catalysts &amp; low-weight (≤ 10%) mention count</td></tr>
-                <tr><td>SoDEX REST v1</td><td><code>/perps/markets/tickers</code>, <code>/mark-prices</code>, <code>/orderbook</code>, <code>/klines</code>, <code>/spot/...</code></td><td>Direct browser CORS (`*`) · Live</td><td>146 live markets, real L2 book walk, ATR(14), funding &amp; basis</td></tr>
-              </tbody>
-            </table>
+            <div class="table-scroll">
+              <table class="method-table method-endpoints">
+                <thead>
+                  <tr><th>Source</th><th>Endpoint / Channel</th><th>Transport &amp; Cadence</th><th>Role</th></tr>
+                </thead>
+                <tbody>
+                  <tr><td><span class="tag tag-live"><span class="ws-dot" aria-hidden="true"></span>SoDEX WS v1</span></td><td><code>wss://mainnet-gw.sodex.dev/ws/perps</code> · <code>allTicker</code>, <code>allMarkPrice</code></td><td>Browser WebSocket · 1000ms push</td><td>Live mark, 24h %, funding, basis &amp; OI for every perp</td></tr>
+                  <tr><td><span class="tag tag-live"><span class="ws-dot" aria-hidden="true"></span>SoDEX WS v1</span></td><td><code>wss://mainnet-gw.sodex.dev/ws/spot</code> · <code>allTicker</code></td><td>Browser WebSocket · 1000ms push</td><td>Live spot CLOB last price &amp; 24h change</td></tr>
+                  <tr><td><span class="tag tag-live"><span class="ws-dot" aria-hidden="true"></span>SoDEX WS v1</span></td><td><code>/ws/perps</code> · <code>/ws/spot</code> · <code>l2Book</code></td><td>Per-symbol subscription · 500ms push</td><td>Order book ladder, depth chart &amp; VWAP slippage walk</td></tr>
+                  <tr><td><span class="tag tag-live"><span class="ws-dot" aria-hidden="true"></span>SoDEX WS v1</span></td><td><code>/ws/perps</code> · <code>/ws/spot</code> · <code>trade</code></td><td>Per-symbol subscription · per execution</td><td>Live trade tape &amp; quote freshness</td></tr>
+                  <tr><td>SoDEX REST v1</td><td><code>/perps/markets/tickers</code>, <code>/mark-prices</code>, <code>/orderbook</code>, <code>/klines</code>, <code>/spot/...</code></td><td>Direct browser CORS · boot snapshot + polling fallback</td><td>Market universe, ATR(14) klines, stream recovery</td></tr>
+                  <tr><td>SoSoValue v1</td><td><code>/etfs/summary-history</code></td><td>Cloudflare Pages proxy · 300s TTL · auto-poll</td><td>US BTC spot ETF 14-day flow &amp; 5D net trend</td></tr>
+                  <tr><td>SoSoValue v1</td><td><code>/macro/fomc-probabilities</code>, <code>/macro/events</code></td><td>Cloudflare Pages proxy · 1800s TTL · auto-poll</td><td>FedWatch rate path &amp; 48h macro risk gate</td></tr>
+                  <tr><td>SoSoValue v1</td><td><code>/indices</code>, <code>/indices/{t}/market-snapshot</code>, <code>/constituents</code></td><td>Cloudflare Pages proxy · 300–600s TTL · auto-poll</td><td>SSI sector heatmap &amp; constituent weights</td></tr>
+                  <tr><td>SoSoValue v1</td><td><code>/news/pick</code>, <code>/news/hot</code></td><td>Cloudflare Pages proxy · 120s TTL · auto-poll</td><td>Asset-linked catalysts</td></tr>
+                </tbody>
+              </table>
+            </div>
           </article>
         </div>
       </section>
+      </main>
     </div>
   </div>
 
-  <!-- Zone 5: Bottom Slim Live Ticker Tape (Iconic SoSoValue Footer Tape) -->
+  <!-- ZONE 5 · Pinned live ticker tape -->
   <footer class="ticker-footer">
+    <span class="footer-live"><span class="ws-dot" aria-hidden="true"></span>SoDEX</span>
     <div class="ticker-tape" id="bottom-ticker-tape">
-      <span>SoDEX Live Feed</span>
+      <span class="tape-item">Connecting to live feed...</span>
     </div>
     <div class="ticker-disclaimer" id="footer-telemetry">
       Decision support only, not financial advice. No mainnet orders executed.
     </div>
   </footer>
 
-  <!-- MODAL 1: CONFIRM PAPER TICKET -->
+  <!-- MODAL 1 · Confirm paper ticket -->
   <div class="modal-backdrop hidden" id="modal-confirm" role="dialog" aria-modal="true" aria-labelledby="modal-confirm-title">
     <div class="modal">
       <div class="modal-head">
@@ -577,8 +674,11 @@
       </div>
       <div class="modal-body" id="modal-confirm-body"></div>
       <div class="override-block hidden" id="confirm-override-wrap">
-        <label class="field-label" for="input-override-reason">Override / Warning Acknowledgement Reason (min 6 chars, logged to audit trail)</label>
-        <input class="text-input" id="input-override-reason" type="text" placeholder="e.g. Sizing reduced to 0.41x ahead of US Core PCE release">
+        <div class="field-label-row">
+          <label class="field-label" for="input-override-reason">Override reason (logged to audit trail)</label>
+          <span class="field-counter mono" id="override-char-count">0 / 6 min</span>
+        </div>
+        <input class="text-input" id="input-override-reason" type="text" placeholder="e.g. Sizing reduced ahead of US Core PCE release">
       </div>
       <div class="modal-foot">
         <button class="btn" type="button" data-close-modal="modal-confirm">Cancel</button>
@@ -587,7 +687,7 @@
     </div>
   </div>
 
-  <!-- MODAL 2: API SETTINGS & BYOK -->
+  <!-- MODAL 2 · API settings & BYOK -->
   <div class="modal-backdrop hidden" id="modal-settings" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
     <div class="modal">
       <div class="modal-head">
@@ -595,10 +695,22 @@
         <button class="btn btn-icon" type="button" data-close-modal="modal-settings" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
       </div>
       <div class="modal-body">
-        <div class="settings-status" id="settings-health-box">Checking `/api/health`...</div>
+        <div class="settings-status" id="settings-health-box">Checking service status...</div>
         <label class="field-label" for="input-byok-key">Optional SoSoValue API Key (BYOK)</label>
-        <input class="text-input mono" id="input-byok-key" type="password" placeholder="Paste free sosovalue.com API key (optional)">
-        <p class="field-help">Stored locally in your browser only and forwarded via `/api/soso/*` header without server persistence.</p>
+        <div class="input-action-wrap">
+          <input class="text-input mono" id="input-byok-key" type="password" placeholder="Paste free sosovalue.com API key (optional)" autocomplete="off">
+          <button class="input-inline-btn" id="btn-toggle-byok-vis" type="button" aria-pressed="false" aria-label="Show API key" data-tooltip="Show API key">
+            <svg class="ic-eye" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <svg class="ic-eye-off" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"></path>
+              <line x1="1" y1="1" x2="23" y2="23"></line>
+            </svg>
+          </button>
+        </div>
+        <p class="field-help">Stored locally in this browser only.</p>
       </div>
       <div class="modal-foot">
         <button class="btn" id="btn-clear-byok" type="button">Clear Key</button>
@@ -607,7 +719,7 @@
     </div>
   </div>
 
-  <!-- MODAL 3: PROVENANCE INSPECTOR -->
+  <!-- MODAL 3 · Provenance inspector -->
   <div class="modal-backdrop hidden" id="modal-provenance" role="dialog" aria-modal="true" aria-labelledby="modal-prov-title">
     <div class="modal">
       <div class="modal-head">

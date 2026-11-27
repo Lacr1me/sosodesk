@@ -1,41 +1,58 @@
 /**
- * SoSoDesk — browser-safe SoDEX public REST adapter.
- * No API key is required for these unsigned market and wallet read endpoints.
+ * SoSoDesk — Browser-Safe SoDEX Public REST v1 Adapter (`sodex.js`)
+ *
+ * Transport Notes:
+ * - Connects directly from the browser (`Access-Control-Allow-Origin: *` verified
+ *   on both mainnet and testnet gateways) using unsigned public read endpoints.
+ * - Used for initial market-universe hydration, 1h ATR(14) klines, initial recent
+ *   trades backfill, read-only wallet inspection, and automatic fallback if
+ *   WebSockets are unavailable (`sodex-ws.js`).
  */
 
-import { computeBasisBps, computeFundingApr } from "../analytics-core.js";
+import { computeBasisBps, computeFundingApr, normalizeOrderbook } from "../analytics-core.js";
 
+/** Official unsigned public REST gateways for SoDEX Mainnet and Testnet. */
 export const SODEX_ENDPOINTS = Object.freeze({
   mainnet: "https://mainnet-gw.sodex.dev/api/v1",
   testnet: "https://testnet-gw.sodex.dev/api/v1"
 });
 
 function num(value, fallback = 0) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return fallback;
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 }
 
 function nullableNum(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
+  return num(value, null);
 }
 
 function networkBase(network = "mainnet") {
-  return SODEX_ENDPOINTS[network] || SODEX_ENDPOINTS.mainnet;
+  if (!Object.hasOwn(SODEX_ENDPOINTS, network)) throw new TypeError("Invalid SoDEX network");
+  return SODEX_ENDPOINTS[network];
 }
 
 function marketSegment(marketType = "perp") {
-  return String(marketType).toLowerCase() === "spot" ? "spot" : "perps";
+  if (marketType === "perp") return "perps";
+  if (marketType === "spot") return "spot";
+  throw new TypeError("Invalid market type");
+}
+
+const SYMBOL = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+function marketPath(symbol, marketType, network) {
+  if (typeof symbol !== "string" || !SYMBOL.test(symbol)) throw new TypeError("Invalid market symbol");
+  return `${networkBase(network)}/${marketSegment(marketType)}/markets/${symbol}`;
 }
 
 async function fetchJson(url) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch(url, { headers: { accept: "application/json" }, signal: controller.signal });
+    const response = await fetch(url, { headers: { accept: "application/json" }, signal: controller.signal, redirect: "error" });
     if (!response.ok) throw new Error(`SoDEX HTTP ${response.status}`);
     const body = await response.json();
-    if (!body || body.code !== 0) throw new Error("SoDEX response unavailable");
+    if (body?.code !== 0 || body.data == null) throw new Error("SoDEX response unavailable");
     return { data: body.data, timestamp: body.timestamp ?? null };
   } finally {
     clearTimeout(timeout);
@@ -52,24 +69,23 @@ function rowsOf(data) {
 function normalizeMarketRow(row, marketType, markRow) {
   const isSpot = marketType === "spot";
   const lastPrice = num(row.lastPx ?? row.lastPrice ?? row.price);
-  const markPrice = isSpot
-    ? num(row.markPrice ?? row.lastPx)
-    : num(markRow?.markPrice ?? row.markPrice ?? row.lastPx);
+  const markPrice = num(markRow?.markPrice ?? row.markPrice, lastPrice);
   const indexPrice = isSpot
     ? markPrice
-    : num(markRow?.indexPrice ?? row.indexPrice ?? row.markPrice ?? row.lastPx);
+    : nullableNum(markRow?.indexPrice ?? row.indexPrice);
   const openInterestBase = isSpot ? 0 : num(markRow?.openInterest ?? row.openInterest);
-  const fundingRateHourly = isSpot ? 0 : num(markRow?.fundingRate ?? row.fundingRate);
+  const fundingRateHourly = isSpot ? 0 : nullableNum(markRow?.fundingRate) ?? nullableNum(row.fundingRate);
+  const baseAsset = row.symbol.split(/[-_]/, 1)[0];
 
   return {
     symbol: String(row.symbol || ""),
     marketType,
-    base: String(row.symbol || "").split(/[-_]/)[0].replace(/^v/i, "").toUpperCase(),
+    base: (isSpot ? baseAsset.replace(/^v(?=[A-Z])/, "") : baseAsset).toUpperCase(),
     lastPrice,
     markPrice,
     indexPrice,
     openInterestBase,
-    openInterestUsd: openInterestBase * markPrice,
+    openInterestUsd: num(openInterestBase * markPrice),
     fundingRateHourly,
     fundingApr: computeFundingApr(fundingRateHourly),
     nextFundingTime: nullableNum(markRow?.nextFundingTime ?? row.nextFundingTime),
@@ -90,6 +106,11 @@ function normalizeMarketRow(row, marketType, markRow) {
   };
 }
 
+/**
+ * Fetches and joins Perp tickers, Perp mark-prices (funding + OI + index), and Spot
+ * tickers into a single normalized array of market rows for the Desk Screener.
+ * Uses `Promise.allSettled` so a partial spot/perp outage still displays live data.
+ */
 export async function fetchMarkets(network = "mainnet") {
   const base = networkBase(network);
   const perpTickersUrl = `${base}/perps/markets/tickers`;
@@ -109,48 +130,33 @@ export async function fetchMarkets(network = "mainnet") {
     throw new Error("SoDEX markets unavailable");
   }
 
-  const marksBySymbol = new Map(perpMarks.map((row) => [String(row.symbol || ""), row]));
+  const valid = (row) => typeof row?.symbol === "string" && SYMBOL.test(row.symbol);
+  const marksBySymbol = new Map(perpMarks.filter(valid).map((row) => [row.symbol, row]));
   const markets = [
-    ...perpTickers.map((row) => normalizeMarketRow(row, "perp", marksBySymbol.get(String(row.symbol || "")))),
-    ...spotTickers.map((row) => normalizeMarketRow(row, "spot", null))
-  ].filter((row) => row.symbol);
+    ...perpTickers.filter(valid).map((row) => normalizeMarketRow(row, "perp", marksBySymbol.get(row.symbol))),
+    ...spotTickers.filter(valid).map((row) => normalizeMarketRow(row, "spot", null))
+  ].filter((row) => row.markPrice > 0);
+  if (!markets.length) throw new Error("SoDEX markets unavailable");
+  const perps = markets.filter((row) => row.marketType === "perp").length;
 
   return {
     markets,
     fetchedAt: new Date().toISOString(),
     endpoint: base,
-    network: SODEX_ENDPOINTS[network] ? network : "mainnet",
-    counts: { perps: perpTickers.length, spot: spotTickers.length }
+    network,
+    counts: { perps, spot: markets.length - perps }
   };
 }
 
-function normalizeLevels(levels) {
-  return (Array.isArray(levels) ? levels : [])
-    .map((level) => {
-      if (!Array.isArray(level) || level.length < 2) return null;
-      const price = nullableNum(level[0]);
-      const qty = nullableNum(level[1]);
-      return price !== null && qty !== null && price > 0 && qty > 0 ? [price, qty] : null;
-    })
-    .filter(Boolean);
-}
-
 export async function fetchOrderbook(symbol, marketType = "perp", network = "mainnet", limit = 20) {
-  const base = networkBase(network);
-  const segment = marketSegment(marketType);
   const safeLimit = Math.max(1, Math.min(100, Math.floor(num(limit, 20))));
-  const endpoint = `${base}/${segment}/markets/${encodeURIComponent(symbol)}/orderbook?limit=${safeLimit}`;
+  const endpoint = `${marketPath(symbol, marketType, network)}/orderbook?limit=${safeLimit}`;
   const { data } = await fetchJson(endpoint);
-  const bids = normalizeLevels(data?.bids);
-  const asks = normalizeLevels(data?.asks);
-  const bestBid = bids.length ? bids[0][0] : null;
-  const bestAsk = asks.length ? asks[0][0] : null;
-  const midPrice = bestBid !== null && bestAsk !== null ? (bestBid + bestAsk) / 2 : (bestBid ?? bestAsk);
+  const book = normalizeOrderbook(data?.bids, data?.asks);
+  if (!book) throw new Error("Invalid SoDEX orderbook");
 
   return {
-    bids,
-    asks,
-    midPrice,
+    ...book,
     blockHeight: nullableNum(data?.blockHeight),
     blockTime: nullableNum(data?.blockTime),
     updateId: nullableNum(data?.updateID ?? data?.updateId),
@@ -160,13 +166,11 @@ export async function fetchOrderbook(symbol, marketType = "perp", network = "mai
 }
 
 export async function fetchKlines(symbol, marketType = "perp", network = "mainnet", interval = "1h", limit = 48) {
-  const base = networkBase(network);
-  const segment = marketSegment(marketType);
+  if (typeof interval !== "string" || !/^[1-9]\d{0,2}[smhdwM]$/.test(interval)) throw new TypeError("Invalid kline interval");
   const safeLimit = Math.max(1, Math.min(500, Math.floor(num(limit, 48))));
-  const safeInterval = encodeURIComponent(interval || "1h");
-  const endpoint = `${base}/${segment}/markets/${encodeURIComponent(symbol)}/klines?interval=${safeInterval}&limit=${safeLimit}`;
+  const endpoint = `${marketPath(symbol, marketType, network)}/klines?interval=${interval}&limit=${safeLimit}`;
   const { data } = await fetchJson(endpoint);
-  const candles = rowsOf(data).map((row) => ({
+  const candles = rowsOf(data).filter(Boolean).map((row) => ({
     t: num(row.t),
     o: num(row.o),
     h: num(row.h),
@@ -175,32 +179,58 @@ export async function fetchKlines(symbol, marketType = "perp", network = "mainne
     v: num(row.v),
     q: num(row.q),
     n: num(row.n)
-  })).filter((row) => row.t > 0 && row.o > 0 && row.h > 0 && row.l > 0 && row.c > 0);
+  })).filter((row) => row.t > 0 && row.o > 0 && row.h >= row.l && row.l > 0 && row.c > 0).sort((a, b) => a.t - b.t);
 
   return { candles, fetchedAt: new Date().toISOString(), endpoint };
 }
 
+export async function fetchTrades(symbol, marketType = "perp", network = "mainnet", limit = 25) {
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(num(limit, 25))));
+  const endpoint = `${marketPath(symbol, marketType, network)}/trades?limit=${safeLimit}`;
+  const { data } = await fetchJson(endpoint);
+  const trades = rowsOf(data).filter(Boolean).map((row) => {
+    const price = nullableNum(row.p ?? row.price);
+    const qty = nullableNum(row.q ?? row.qty ?? row.size);
+    if (!(price > 0 && qty > 0) || !Number.isFinite(price * qty) || (row.s && row.s !== symbol)) return null;
+    const sideRaw = String(row.S ?? row.side ?? "").toUpperCase();
+    return {
+      id: String(row.t ?? row.id ?? `${symbol}-${row.T ?? row.time}-${price}-${qty}-${sideRaw}`),
+      symbol: String(row.s || symbol),
+      marketType,
+      side: sideRaw === "SELL" ? "sell" : "buy",
+      price,
+      qty,
+      notionalUsd: price * qty,
+      timeMs: nullableNum(row.T ?? row.time) ?? Date.now()
+    };
+  }).filter(Boolean).sort((a, b) => b.timeMs - a.timeMs);
+
+  return { trades, fetchedAt: new Date().toISOString(), endpoint };
+}
+
 function normalizeBalance(row) {
-  if (!row || typeof row !== "object") return null;
-  const asset = row.asset || row.symbol || row.currency || row.token || "USDC";
-  const balance = num(row.balance ?? row.available ?? row.amount ?? row.total ?? row.quantity);
-  const usdValue = num(row.usdValue ?? row.usd_value ?? row.valueUsd ?? row.value_usd ?? row.notionalUsd ?? balance);
+  if (!row || typeof row !== "object" || (Object.getPrototypeOf(row) !== Object.prototype && Object.getPrototypeOf(row) !== null)) {
+    throw new Error("Malformed SoDEX balance row");
+  }
+  const valuesFor = (keys) => keys.filter((key) => Object.hasOwn(row, key)).map((key) => row[key]);
+  const balance = valuesFor(["balance", "available", "amount", "total", "quantity"]).map(nullableNum).find(Number.isFinite);
+  const assets = valuesFor(["asset", "symbol", "currency", "token"]);
+  const usdValues = valuesFor(["usdValue", "usd_value", "valueUsd", "value_usd", "notionalUsd"]).map(nullableNum);
+  if (balance === undefined || assets.some((v) => typeof v !== "string" || !v.trim()) || usdValues.includes(null)) {
+    throw new Error("Malformed SoDEX balance row");
+  }
+  const asset = assets[0]?.trim() ?? "USDC";
+  // Token units are not dollars. Only dollar-denominated balances can be
+  // estimated without a quote; leave unpriced volatile assets out of total equity.
+  const estimate = /^(?:v?usdc|usdt|usd)$/i.test(asset) ? balance : 0;
+  const usdValue = usdValues[0] ?? estimate;
   return { ...row, asset, symbol: asset, balance, usdValue };
 }
 
-function extractBalances(data) {
-  if (Array.isArray(data)) return data.map(normalizeBalance).filter(Boolean);
-  if (Array.isArray(data?.balances)) return data.balances.map(normalizeBalance).filter(Boolean);
-  if (Array.isArray(data?.list)) return data.list.map(normalizeBalance).filter(Boolean);
-  return [];
-}
-
-async function fetchJsonLenient(url) {
-  try {
-    return await fetchJson(url);
-  } catch {
-    return { data: null, timestamp: null };
-  }
+async function loadBalances(url) {
+  const { data } = await fetchJson(url);
+  if (![data, data?.list, data?.balances].some(Array.isArray)) throw new Error("Invalid SoDEX balance list");
+  return rowsOf(data).map(normalizeBalance);
 }
 
 export async function fetchWalletBalances(address, network = "mainnet") {
@@ -208,25 +238,31 @@ export async function fetchWalletBalances(address, network = "mainnet") {
   const normalizedAddress = String(address || "").trim();
   if (!/^0x[a-fA-F0-9]{40}$/.test(normalizedAddress)) throw new Error("Invalid EVM address");
 
-  const subaccountsEndpoint = `${base}/user/${encodeURIComponent(normalizedAddress)}/subaccounts`;
   const evmEndpoint = `${base}/user/${encodeURIComponent(normalizedAddress)}/evm-balances`;
   const perpEndpoint = `${base}/perps/accounts/${encodeURIComponent(normalizedAddress)}/balances`;
-  const [evm, perp] = await Promise.all([
-    fetchJsonLenient(evmEndpoint),
-    fetchJsonLenient(perpEndpoint)
+  const [evm, perp] = await Promise.allSettled([
+    loadBalances(evmEndpoint),
+    loadBalances(perpEndpoint)
   ]);
 
-  const evmBalances = extractBalances(evm.data);
-  const perpBalances = extractBalances(perp.data);
-  const totalUsdEst = [...evmBalances, ...perpBalances].reduce((sum, row) => sum + (Number.isFinite(row.usdValue) ? row.usdValue : 0), 0);
+  const errors = [];
+  if (evm.status === "rejected") errors.push("evm");
+  if (perp.status === "rejected") errors.push("perp");
+  if (errors.length === 2) throw new Error("SoDEX wallet balances unavailable");
+  const evmBalances = evm.value ?? [];
+  const perpBalances = perp.value ?? [];
+  const partialFailure = errors.length > 0;
+  const totalUsdEst = partialFailure ? null : nullableNum([...evmBalances, ...perpBalances].reduce((sum, row) => sum + row.usdValue, 0));
 
   return {
     address: normalizedAddress,
-    network: SODEX_ENDPOINTS[network] ? network : "mainnet",
+    network,
     perpBalances,
     evmBalances,
     totalUsdEst,
+    partialFailure,
+    errors,
     fetchedAt: new Date().toISOString(),
-    endpoint: subaccountsEndpoint
+    endpoint: `${perpEndpoint}, ${evmEndpoint}`
   };
 }

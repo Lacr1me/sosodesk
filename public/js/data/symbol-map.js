@@ -1,6 +1,14 @@
 /**
- * SoSoDesk — canonical static symbol map for major SoDEX markets.
- * ETF symbols are null where no US/HK spot ETF category exists in SoSoValue v1.
+ * SoSoDesk — Canonical Static Symbol Metadata Map (`symbol-map.js`)
+ *
+ * Bridges SoDEX trading symbols (e.g. `BTC-USD`, `vBTC_vUSDC`) to SoSoValue
+ * ETF categories, SSI sector index tags, and catalyst keyword matchers used by
+ * `Linked Catalysts` and opportunity news-mention scoring.
+ *
+ * Maintenance note:
+ * - Set `etfSymbol: null` where no US/HK spot ETF exists in SoSoValue v1.
+ * - `lookupSymbolMeta()` resolves exact match -> case-insensitive match ->
+ *   stripped base asset (dropping leading `v` for tokenized spot assets).
  */
 
 export const SYMBOL_MAP = Object.freeze({
@@ -31,15 +39,21 @@ export const SYMBOL_MAP = Object.freeze({
   "vQQQ_vUSDC": Object.freeze({ base: "QQQ", etfSymbol: null, ssiTags: [], newsKeywords: ["nasdaq", "qqq", "tokenized stock"] })
 });
 
+const bySymbol = new Map();
+const byBase = new Map();
+for (const [symbol, meta] of Object.entries(SYMBOL_MAP)) {
+  Object.freeze(meta.newsKeywords);
+  Object.freeze(meta.ssiTags);
+  bySymbol.set(symbol.toUpperCase(), meta);
+  // Perp metadata precedes wrapped-spot metadata and is canonical for the base.
+  if (!byBase.has(meta.base)) byBase.set(meta.base, meta);
+}
+
 export function lookupSymbolMeta(symbol) {
-  if (!symbol) return null;
-  if (SYMBOL_MAP[symbol]) return SYMBOL_MAP[symbol];
-  const upper = String(symbol).toUpperCase();
-  const key = Object.keys(SYMBOL_MAP).find((item) => item.toUpperCase() === upper);
-  if (key) return SYMBOL_MAP[key];
-  const base = String(symbol).split(/[-_]/)[0].replace(/^v/i, "").toUpperCase();
-  const fallbackKey = Object.keys(SYMBOL_MAP).find((item) => SYMBOL_MAP[item].base === base);
-  return fallbackKey ? SYMBOL_MAP[fallbackKey] : null;
+  if (typeof symbol !== "string") return null;
+  const upper = symbol.trim().toUpperCase();
+  const base = upper.split(/[-_]/, 1)[0];
+  return bySymbol.get(upper) ?? byBase.get(base) ?? (base.startsWith("V") ? byBase.get(base.slice(1)) : null) ?? null;
 }
 
 export default SYMBOL_MAP;

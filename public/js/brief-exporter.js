@@ -1,10 +1,18 @@
 /**
- * SoSoDesk — Standalone Printable Daily Client Brief (HTML / Print-to-PDF)
- * Produces a self-contained A4 editorial deliverable citing exact SoSoValue & SoDEX endpoints.
+ * SoSoDesk — Standalone Printable Daily Client Brief (`brief-exporter.js`)
+ *
+ * Generates a self-contained A4 HTML deliverable with embedded inline CSS and
+ * funding dispersion SVG so analysts can either Print-to-PDF in a new tab
+ * (`openPrintableBrief`) or download a portable `.html` archive (`downloadBriefHtml`).
+ *
+ * Security invariant:
+ * - Every dynamic value interpolated into the template MUST pass through `esc()`
+ *   to prevent HTML/script injection inside the exported standalone document.
  */
 
 import { renderFundingDispersionBars } from "./charts.js";
 
+/** HTML-escapes dynamic strings before template interpolation. */
 function esc(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
@@ -32,7 +40,7 @@ function fmtPx(v) {
   return `$${v.toFixed(4)}`;
 }
 
-export function buildDailyBriefHtml({ generatedAt, regime, intel, markets, tickets, network, overallMode }) {
+export function buildDailyBriefHtml({ generatedAt, regime, intel, markets, tickets, network, overallMode, sodexMode }) {
   const dateUtc = (generatedAt || new Date().toISOString()).slice(0, 10);
   const topSetups = (markets || []).slice(0, 5);
   const fundingSvg = renderFundingDispersionBars(markets || []);
@@ -46,7 +54,7 @@ export function buildDailyBriefHtml({ generatedAt, regime, intel, markets, ticke
       <td class="r"><strong>${esc(m.compositeScore)}</strong></td>
       <td class="r">${esc(fmtPx(m.markPrice))}</td>
       <td class="r ${m.changePct24h >= 0 ? "pos" : "neg"}">${m.changePct24h >= 0 ? "+" : ""}${m.changePct24h.toFixed(2)}%</td>
-      <td class="r">${m.marketType === "perp" ? `${m.fundingApr >= 0 ? "+" : ""}${m.fundingApr.toFixed(2)}%` : "—"}</td>
+      <td class="r">${m.marketType === "perp" ? (Number.isFinite(m.fundingApr) ? `${m.fundingApr >= 0 ? "+" : ""}${m.fundingApr.toFixed(2)}%` : "n/a") : "—"}</td>
       <td class="r">${Number.isFinite(m.basisBps) ? `${m.basisBps.toFixed(1)} bps` : "—"}</td>
       <td class="r">${m.marketType === "perp" ? esc(fmtUsd(m.openInterestUsd)) : "Spot"}</td>
       <td class="c">${esc(m.depthTier)}</td>
@@ -128,7 +136,7 @@ export function buildDailyBriefHtml({ generatedAt, regime, intel, markets, ticke
       </div>
       <div class="meta">
         <div>Date: ${esc(dateUtc)} UTC</div>
-        <div>Mode: SoDEX Live · SoSoValue ${esc(overallMode || "snapshot")}</div>
+        <div>Mode: SoDEX ${esc(sodexMode || "Live")} · SoSoValue ${esc(overallMode || "snapshot")}</div>
       </div>
     </header>
 
@@ -144,11 +152,11 @@ export function buildDailyBriefHtml({ generatedAt, regime, intel, markets, ticke
       </div>
       <div class="kpi">
         <span>FOMC Next Path</span>
-        <strong>${fomc ? `${esc(fomc.holdOddsPct)}% (${esc(fomc.likeliestRange)} bps)` : "--"}</strong>
+        <strong>${(() => { const p = Number.isFinite(fomc?.holdOddsPct) ? fomc.holdOddsPct : fomc?.likeliestOddsPct; return Number.isFinite(p) ? `${esc(p.toFixed(1))}% (${esc(fomc?.likeliestRange || "--")} bps)` : "--"; })()}</strong>
       </div>
       <div class="kpi">
         <span>48h Macro Event</span>
-        <strong>${nextEv ? `${esc(nextEv.name)} (${esc(nextEv.hoursAway)}h)` : "Clear"}</strong>
+        <strong>${nextEv ? `${esc(nextEv.name)} (${Number.isFinite(nextEv.hoursAway) ? `${esc(nextEv.hoursAway.toFixed(1))}h` : "--"})` : "Clear"}</strong>
       </div>
     </div>
 
