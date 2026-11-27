@@ -190,10 +190,11 @@ async function fetchUpstream(upstreamUrl, apiKey, keys, requestSignal) {
   if (requestSignal?.aborted) abort();
   else requestSignal?.addEventListener("abort", abort, { once: true });
   try {
+    // Cloudflare workerd rejects redirect:"error"; "manual" prevents following
+    // any redirect (never forwarding x-soso-api-key) and !response.ok rejects 3xx.
     const response = await fetch(upstreamUrl, {
       method: "GET",
-      redirect: "error",
-      cache: "no-store",
+      redirect: "manual",
       headers: {
         accept: "application/json",
         "x-soso-api-key": apiKey

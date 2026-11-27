@@ -341,7 +341,7 @@ test("BYOK and missing-key traffic never probe shared cache or KV, even on failu
     };
     const fallback = await handleSosoRequest(request, env);
     assert.equal(options.headers["x-soso-api-key"], key);
-    assert.equal(options.redirect, "error");
+    assert.equal(options.redirect, "manual");
     const text = await assertSecretAbsent(fallback);
     assert.ok(!text.includes(key));
     assert.equal(JSON.parse(text).fallbackReason, "upstream_error");
